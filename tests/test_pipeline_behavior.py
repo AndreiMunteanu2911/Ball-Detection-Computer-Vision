@@ -25,6 +25,7 @@ def test_pipeline_with_depth_disabled_writes_tracking_rows_and_detection_video(t
     assert result.processed_frames == 5
     assert result.tracked_states
     assert result.detection_video_written is True
+    assert result.trajectory_video_written is True
     assert result.tracking_csv_written is True
     rows = _read_csv(result.output_paths.csv)
     assert rows
@@ -115,4 +116,3 @@ def _write_synthetic_video(
 def _read_csv(path):
     with path.open("r", encoding="utf-8", newline="") as handle:
         return list(csv.DictReader(handle))
-

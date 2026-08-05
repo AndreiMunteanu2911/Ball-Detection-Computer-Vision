@@ -22,6 +22,7 @@ from ball_tracker.depth.metric_depth import MetricDepthError, MetricDepthUnavail
 from ball_tracker.detectors import MotionDetector, rank_candidates
 from ball_tracker.models import DetectionCandidate, TrackedState
 from ball_tracker.paths import OutputPaths, ensure_output_dir, resolve_output_paths
+from ball_tracker.rendering import TrajectoryOverlay, draw_detection_overlay
 from ball_tracker.tracking import BallTracker
 from ball_tracker.video_io import VideoFrame, VideoMetadata, VideoReader, create_video_writer
 
@@ -43,6 +44,7 @@ class PipelineResult:
     tracked_states: list[TrackedState]
     processed_frames: int
     detection_video_written: bool
+    trajectory_video_written: bool
     tracking_csv_written: bool
     depth_failures: int = 0
 
@@ -86,6 +88,12 @@ class BallTrackingPipeline:
                 fps=metadata.fps,
                 frame_size=metadata.frame_size,
             )
+            trajectory_writer = create_video_writer(
+                output_paths.trajectory_video,
+                fps=metadata.fps,
+                frame_size=metadata.frame_size,
+            )
+            trajectory_overlay = TrajectoryOverlay()
 
             try:
                 processed_frames = 0
@@ -108,9 +116,11 @@ class BallTrackingPipeline:
                         states.append(state)
                         rows.append(state.to_export_row())
 
-                    writer.write(frame.image)
+                    writer.write(draw_detection_overlay(frame.image, state))
+                    trajectory_writer.write(trajectory_overlay.draw(frame.image, state))
             finally:
                 writer.release()
+                trajectory_writer.release()
 
         _write_tracking_csv(output_paths.csv, rows)
         _write_run_metadata(
@@ -124,6 +134,7 @@ class BallTrackingPipeline:
                 "depth_failures": depth_failures,
                 "outputs": {
                     "detection_video": str(output_paths.detection_video),
+                    "trajectory_video": str(output_paths.trajectory_video),
                     "tracking_csv": str(output_paths.csv),
                 },
             },
@@ -136,6 +147,7 @@ class BallTrackingPipeline:
             tracked_states=states,
             processed_frames=processed_frames,
             detection_video_written=output_paths.detection_video.exists(),
+            trajectory_video_written=output_paths.trajectory_video.exists(),
             tracking_csv_written=output_paths.csv.exists(),
             depth_failures=depth_failures,
         )
@@ -275,4 +287,3 @@ def _empty_tracking_row() -> dict:
         "metric_method": None,
         "validation_status": None,
     }
-
