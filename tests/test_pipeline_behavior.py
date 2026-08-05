@@ -27,6 +27,7 @@ def test_pipeline_with_depth_disabled_writes_tracking_rows_and_detection_video(t
     assert result.detection_video_written is True
     assert result.trajectory_video_written is True
     assert result.tracking_csv_written is True
+    assert result.tracking_xlsx_written is True
     rows = _read_csv(result.output_paths.csv)
     assert rows
     assert rows[0]["metric_method"] == "none"

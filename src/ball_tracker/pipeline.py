@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -20,6 +19,7 @@ from ball_tracker.depth import (
 )
 from ball_tracker.depth.metric_depth import MetricDepthError, MetricDepthUnavailableError
 from ball_tracker.detectors import MotionDetector, rank_candidates
+from ball_tracker.export import export_tracking_csv, export_tracking_xlsx
 from ball_tracker.models import DetectionCandidate, TrackedState
 from ball_tracker.paths import OutputPaths, ensure_output_dir, resolve_output_paths
 from ball_tracker.rendering import TrajectoryOverlay, draw_detection_overlay
@@ -46,6 +46,7 @@ class PipelineResult:
     detection_video_written: bool
     trajectory_video_written: bool
     tracking_csv_written: bool
+    tracking_xlsx_written: bool
     depth_failures: int = 0
 
 
@@ -73,7 +74,6 @@ class BallTrackingPipeline:
         output_paths = resolve_output_paths(self.config)
         ensure_output_dir(output_paths.output_dir)
         states: list[TrackedState] = []
-        rows: list[dict] = []
         depth_failures = 0
 
         with VideoReader(self.config.input_path) as reader:
@@ -114,7 +114,6 @@ class BallTrackingPipeline:
                         )
                         depth_failures += int(failed_depth)
                         states.append(state)
-                        rows.append(state.to_export_row())
 
                     writer.write(draw_detection_overlay(frame.image, state))
                     trajectory_writer.write(trajectory_overlay.draw(frame.image, state))
@@ -122,7 +121,8 @@ class BallTrackingPipeline:
                 writer.release()
                 trajectory_writer.release()
 
-        _write_tracking_csv(output_paths.csv, rows)
+        export_tracking_csv(output_paths.csv, states)
+        export_tracking_xlsx(output_paths.xlsx, states)
         _write_run_metadata(
             output_paths.metadata,
             result={
@@ -136,6 +136,7 @@ class BallTrackingPipeline:
                     "detection_video": str(output_paths.detection_video),
                     "trajectory_video": str(output_paths.trajectory_video),
                     "tracking_csv": str(output_paths.csv),
+                    "tracking_xlsx": str(output_paths.xlsx),
                 },
             },
         )
@@ -149,6 +150,7 @@ class BallTrackingPipeline:
             detection_video_written=output_paths.detection_video.exists(),
             trajectory_video_written=output_paths.trajectory_video.exists(),
             tracking_csv_written=output_paths.csv.exists(),
+            tracking_xlsx_written=output_paths.xlsx.exists(),
             depth_failures=depth_failures,
         )
 
@@ -252,38 +254,6 @@ def _candidate_for_state(
     )
 
 
-def _write_tracking_csv(path: Path, rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = list(rows[0].keys()) if rows else list(_empty_tracking_row().keys())
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
 def _write_run_metadata(path: Path, result: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=2), encoding="utf-8")
-
-
-def _empty_tracking_row() -> dict:
-    return {
-        "frame": None,
-        "time_s": None,
-        "x_px": None,
-        "y_px": None,
-        "radius_px": None,
-        "bbox_x": None,
-        "bbox_y": None,
-        "bbox_w": None,
-        "bbox_h": None,
-        "tracking_status": None,
-        "tracking_confidence": None,
-        "estimated_x_m": None,
-        "estimated_y_m": None,
-        "estimated_z_m": None,
-        "estimated_distance_m": None,
-        "depth_confidence": None,
-        "metric_method": None,
-        "validation_status": None,
-    }
