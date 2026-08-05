@@ -16,6 +16,7 @@ class AppearanceDescriptor:
 
     mean_bgr: tuple[float, float, float]
     mean_hsv: tuple[float, float, float]
+    hsv_histogram: tuple[float, ...]
     brightness_std: float
     pixel_count: int
 
@@ -41,6 +42,7 @@ def describe_candidate_appearance(
         return AppearanceDescriptor(
             mean_bgr=(0.0, 0.0, 0.0),
             mean_hsv=(0.0, 0.0, 0.0),
+            hsv_histogram=(),
             brightness_std=0.0,
             pixel_count=0,
         )
@@ -48,11 +50,13 @@ def describe_candidate_appearance(
     hsv_pixels = cv2.cvtColor(pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
     mean_bgr = tuple(float(value) for value in pixels.mean(axis=0))
     mean_hsv = tuple(float(value) for value in hsv_pixels.mean(axis=0))
+    histogram = _hsv_histogram(hsv_pixels)
     brightness_std = float(hsv_pixels[:, 2].std())
 
     return AppearanceDescriptor(
         mean_bgr=mean_bgr,
         mean_hsv=mean_hsv,
+        hsv_histogram=histogram,
         brightness_std=brightness_std,
         pixel_count=int(pixels.shape[0]),
     )
@@ -69,10 +73,67 @@ def enrich_candidate_with_appearance(
         **candidate.attributes,
         "appearance_mean_bgr": descriptor.mean_bgr,
         "appearance_mean_hsv": descriptor.mean_hsv,
+        "appearance_hsv_histogram": descriptor.hsv_histogram,
         "appearance_brightness_std": descriptor.brightness_std,
         "appearance_pixel_count": descriptor.pixel_count,
     }
     return replace(candidate, attributes=attributes)
+
+
+def appearance_similarity_score(
+    candidate: DetectionCandidate,
+    reference_histogram: tuple[float, ...] | None,
+) -> float | None:
+    """Score whether a candidate looks like the tracked object over time."""
+
+    candidate_histogram = candidate.attributes.get("appearance_hsv_histogram")
+    if not candidate_histogram or not reference_histogram:
+        return None
+    if len(candidate_histogram) != len(reference_histogram):
+        return None
+
+    candidate_values = np.asarray(candidate_histogram, dtype=float)
+    reference_values = np.asarray(reference_histogram, dtype=float)
+    if candidate_values.sum() <= 0 or reference_values.sum() <= 0:
+        return None
+
+    intersection = float(np.minimum(candidate_values, reference_values).sum())
+    return max(0.0, min(1.0, intersection))
+
+
+def radius_stability_score(
+    candidate: DetectionCandidate,
+    reference_radius_px: float | None,
+) -> float | None:
+    """Score whether a candidate radius is stable relative to the track."""
+
+    if reference_radius_px is None or reference_radius_px <= 0:
+        return None
+
+    ratio = candidate.resolved_radius_px / reference_radius_px
+    compact_ratio = min(ratio, 1.0 / ratio)
+    return max(0.0, min(1.0, float(compact_ratio)))
+
+
+def add_temporal_consistency_scores(
+    candidates: list[DetectionCandidate],
+    *,
+    reference_histogram: tuple[float, ...] | None,
+    reference_radius_px: float | None,
+) -> list[DetectionCandidate]:
+    """Attach appearance and radius consistency scores to candidates."""
+
+    scored: list[DetectionCandidate] = []
+    for candidate in candidates:
+        appearance_score = appearance_similarity_score(candidate, reference_histogram)
+        radius_score = radius_stability_score(candidate, reference_radius_px)
+        attributes = dict(candidate.attributes)
+        if appearance_score is not None:
+            attributes["appearance_consistency_score"] = appearance_score
+        if radius_score is not None:
+            attributes["radius_stability_score"] = radius_score
+        scored.append(replace(candidate, attributes=attributes))
+    return scored
 
 
 def rank_candidates(
@@ -105,6 +166,19 @@ def _candidate_pixels(frame: np.ndarray, candidate: DetectionCandidate) -> np.nd
         return crop.reshape(-1, 3)
 
     return crop[mask_crop > 0]
+
+
+def _hsv_histogram(hsv_pixels: np.ndarray) -> tuple[float, ...]:
+    histogram, _edges = np.histogramdd(
+        hsv_pixels[:, :2].astype(float),
+        bins=(12, 6),
+        range=((0, 180), (0, 256)),
+    )
+    total = float(histogram.sum())
+    if total <= 0:
+        return ()
+    normalized = (histogram / total).reshape(-1)
+    return tuple(float(value) for value in normalized)
 
 
 def _with_fused_confidence(

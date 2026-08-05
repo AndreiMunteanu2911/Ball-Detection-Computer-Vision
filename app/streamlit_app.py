@@ -276,13 +276,15 @@ def _render_output_grid(output_dir: Path, *, metadata_path: Path) -> None:
     csv_path = output_dir / "tracking_data.csv"
     xlsx_path = output_dir / "tracking_data.xlsx"
     detection_video = output_dir / "detection_overlay.mp4"
+    debug_video = output_dir / "debug_candidates.mp4"
     trajectory_video = output_dir / "trajectory_overlay.mp4"
     top_view_video = output_dir / "top_view_estimated.mp4"
 
-    video_columns = st.columns(3)
+    video_columns = st.columns(4)
     _render_video(video_columns[0], "Detection", detection_video)
-    _render_video(video_columns[1], "Trajectory", trajectory_video)
-    _render_video(video_columns[2], "Top View", top_view_video)
+    _render_video(video_columns[1], "Candidates", debug_video)
+    _render_video(video_columns[2], "Trajectory", trajectory_video)
+    _render_video(video_columns[3], "Top View", top_view_video)
 
     if csv_path.exists():
         st.subheader("Tracking Data")

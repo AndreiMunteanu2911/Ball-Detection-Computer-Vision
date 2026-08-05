@@ -120,6 +120,28 @@ def test_association_prefers_near_prediction_over_far_high_confidence_candidate(
     assert selected is near
 
 
+def test_association_uses_appearance_when_position_and_confidence_are_ambiguous():
+    matching = _candidate(
+        center=Point2D(105, 100),
+        confidence=0.7,
+        attributes={"appearance_consistency_score": 1.0},
+    )
+    mismatching = _candidate(
+        center=Point2D(104, 100),
+        confidence=0.7,
+        attributes={"appearance_consistency_score": 0.0},
+    )
+
+    selected = select_best_candidate(
+        [mismatching, matching],
+        predicted_center=Point2D(100, 100),
+        predicted_radius_px=matching.resolved_radius_px,
+        config=CandidateAssociationConfig(max_distance_px=50),
+    )
+
+    assert selected is matching
+
+
 def test_tracker_returns_none_until_first_detection_exists():
     tracker = BallTracker()
 
@@ -134,7 +156,15 @@ def _candidate(
     timestamp_s: float = 0.1,
     center: Point2D,
     confidence: float = 0.8,
+    attributes: dict | None = None,
 ) -> DetectionCandidate:
+    base_attributes = {
+        "aspect_score": 1.0,
+        "circularity_score": 0.9,
+        "fill_score": 0.85,
+        "motion_score": 0.9,
+    }
+    base_attributes.update(attributes or {})
     return DetectionCandidate(
         frame_index=frame_index,
         timestamp_s=timestamp_s,
@@ -148,10 +178,5 @@ def _candidate(
         radius_px=5,
         confidence=confidence,
         source="test",
-        attributes={
-            "aspect_score": 1.0,
-            "circularity_score": 0.9,
-            "fill_score": 0.85,
-            "motion_score": 0.9,
-        },
+        attributes=base_attributes,
     )

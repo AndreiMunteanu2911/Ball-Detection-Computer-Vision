@@ -6,7 +6,8 @@ The project tracks a generic ball without assuming a standard football appearanc
 
 ## Features
 
-- Generic moving-ball candidate detection using motion, compactness, circularity, and temporal continuity.
+- Generic moving-ball candidate detection using color saliency, circle/blob shape, motion, compactness, circularity, and temporal continuity.
+- Temporal appearance consistency using an HSV histogram of the tracked object, without assuming a fixed ball color.
 - Kalman-based tracking through noisy detections and short missed-detection gaps.
 - Detection overlay video with distinct detected, predicted, and lost states.
 - Trajectory overlay video showing the path over time.
@@ -50,6 +51,7 @@ Default output files:
 ```txt
 outputs/
   detection_overlay.mp4
+  debug_candidates.mp4
   trajectory_overlay.mp4
   top_view_estimated.mp4
   tracking_data.csv

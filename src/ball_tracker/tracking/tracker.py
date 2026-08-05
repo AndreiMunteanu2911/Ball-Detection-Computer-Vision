@@ -11,6 +11,7 @@ from ball_tracker.models import (
     TrackedState,
     TrackingStatus,
 )
+from ball_tracker.detectors.appearance import add_temporal_consistency_scores
 from ball_tracker.tracking.association import CandidateAssociationConfig, select_best_candidate
 from ball_tracker.tracking.kalman import ConstantVelocityKalmanFilter, KalmanState
 
@@ -38,6 +39,7 @@ class BallTracker:
         self._last_timestamp_s: float | None = None
         self._last_radius_px: float | None = None
         self._last_bbox: BoundingBox | None = None
+        self._last_appearance_histogram: tuple[float, ...] | None = None
         self._last_confidence: float = 0.0
         self._missing_frames = 0
 
@@ -55,6 +57,11 @@ class BallTracker:
 
         dt_s = self._dt(timestamp_s)
         predicted = self.kalman.predict(dt_s)
+        candidates = add_temporal_consistency_scores(
+            candidates,
+            reference_histogram=self._last_appearance_histogram,
+            reference_radius_px=self._last_radius_px,
+        )
         selected = select_best_candidate(
             candidates,
             predicted_center=predicted.position,
@@ -68,6 +75,7 @@ class BallTracker:
             self._last_timestamp_s = timestamp_s
             self._last_radius_px = selected.resolved_radius_px
             self._last_bbox = selected.bbox
+            self._remember_appearance(selected)
             self._last_confidence = selected.confidence
             return _state_from_kalman(
                 frame_index=frame_index,
@@ -156,6 +164,7 @@ class BallTracker:
         self._last_timestamp_s = selected.timestamp_s
         self._last_radius_px = selected.resolved_radius_px
         self._last_bbox = selected.bbox
+        self._remember_appearance(selected)
         self._last_confidence = selected.confidence
         self._missing_frames = 0
 
@@ -178,6 +187,11 @@ class BallTracker:
     def _predicted_confidence(self) -> float:
         confidence = self._last_confidence * self.config.predicted_confidence_decay
         return max(0.0, min(1.0, confidence))
+
+    def _remember_appearance(self, selected: DetectionCandidate) -> None:
+        histogram = selected.attributes.get("appearance_hsv_histogram")
+        if histogram:
+            self._last_appearance_histogram = tuple(float(value) for value in histogram)
 
 
 def _state_from_kalman(

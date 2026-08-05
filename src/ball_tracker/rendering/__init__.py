@@ -1,6 +1,9 @@
 """Video overlay rendering helpers."""
 
-from ball_tracker.rendering.detection_overlay import draw_detection_overlay
+from ball_tracker.rendering.detection_overlay import (
+    draw_candidate_debug_overlay,
+    draw_detection_overlay,
+)
 from ball_tracker.rendering.top_view import (
     TopViewRenderConfig,
     TopViewRenderResult,
@@ -13,6 +16,7 @@ __all__ = [
     "TopViewRenderConfig",
     "TopViewRenderResult",
     "TrajectoryOverlay",
+    "draw_candidate_debug_overlay",
     "draw_detection_overlay",
     "draw_trajectory_overlay",
     "generate_top_view_video",

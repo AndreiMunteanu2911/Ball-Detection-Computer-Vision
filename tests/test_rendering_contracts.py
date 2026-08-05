@@ -1,8 +1,15 @@
 import numpy as np
 
-from ball_tracker.models import BoundingBox, Point2D, TrackedState, TrackingStatus
+from ball_tracker.models import (
+    BoundingBox,
+    DetectionCandidate,
+    Point2D,
+    TrackedState,
+    TrackingStatus,
+)
 from ball_tracker.rendering import (
     TrajectoryOverlay,
+    draw_candidate_debug_overlay,
     draw_detection_overlay,
     draw_trajectory_overlay,
 )
@@ -51,6 +58,20 @@ def test_lost_state_is_visually_distinguishable_from_detected_state():
     assert np.count_nonzero(lost[:, :, 2]) > np.count_nonzero(lost[:, :, 1])
 
 
+def test_candidate_debug_overlay_draws_multiple_candidate_sources():
+    frame = np.zeros((80, 100, 3), dtype=np.uint8)
+    candidates = [
+        _candidate(center=Point2D(25, 25), source="color_saliency", confidence=0.8),
+        _candidate(center=Point2D(55, 35), source="motion", confidence=0.6),
+    ]
+
+    rendered = draw_candidate_debug_overlay(frame, candidates)
+
+    assert rendered.shape == frame.shape
+    assert np.count_nonzero(rendered) > 0
+    assert np.count_nonzero(frame) == 0
+
+
 def test_draw_trajectory_overlay_uses_complete_state_history():
     frame = np.zeros((80, 100, 3), dtype=np.uint8)
     states = [
@@ -84,7 +105,23 @@ def _state(
     )
 
 
+def _candidate(
+    *,
+    center: Point2D,
+    source: str,
+    confidence: float,
+) -> DetectionCandidate:
+    return DetectionCandidate(
+        frame_index=1,
+        timestamp_s=0.1,
+        center=center,
+        bbox=BoundingBox(center.x - 5, center.y - 5, 10, 10),
+        radius_px=5,
+        confidence=confidence,
+        source=source,
+    )
+
+
 def _has_non_black_near(frame: np.ndarray, x: int, y: int, *, radius: int = 2) -> bool:
     patch = frame[y - radius : y + radius + 1, x - radius : x + radius + 1]
     return bool(np.count_nonzero(patch))
-

@@ -3,6 +3,8 @@ import numpy as np
 import pytest
 
 from ball_tracker.detectors.appearance import (
+    add_temporal_consistency_scores,
+    appearance_similarity_score,
     describe_candidate_appearance,
     enrich_candidate_with_appearance,
     rank_candidates,
@@ -106,6 +108,52 @@ def test_appearance_descriptor_is_soft_metadata_not_a_required_color_rule():
     assert enriched.confidence == candidate.confidence
 
 
+def test_appearance_similarity_uses_histogram_consistency_not_fixed_color():
+    frame = np.zeros((60, 90, 3), dtype=np.uint8)
+    frame[15:30, 10:25] = (180, 70, 20)
+    frame[15:30, 55:70] = (20, 180, 70)
+    reference = enrich_candidate_with_appearance(
+        frame,
+        _candidate(confidence=0.6, x=10, y=15, width=15, height=15),
+    )
+    same_object = enrich_candidate_with_appearance(
+        frame,
+        _candidate(confidence=0.6, x=10, y=15, width=15, height=15),
+    )
+    different_object = enrich_candidate_with_appearance(
+        frame,
+        _candidate(confidence=0.6, x=55, y=15, width=15, height=15),
+    )
+
+    reference_histogram = reference.attributes["appearance_hsv_histogram"]
+
+    assert appearance_similarity_score(same_object, reference_histogram) > 0.95
+    assert appearance_similarity_score(different_object, reference_histogram) < 0.2
+
+
+def test_temporal_consistency_scores_radius_and_appearance_without_rejecting_candidates():
+    frame = np.zeros((80, 100, 3), dtype=np.uint8)
+    frame[20:36, 20:36] = (0, 0, 255)
+    reference = enrich_candidate_with_appearance(
+        frame,
+        _candidate(confidence=0.7, x=20, y=20, width=16, height=16),
+    )
+    candidate = enrich_candidate_with_appearance(
+        frame,
+        _candidate(confidence=0.7, x=21, y=20, width=18, height=18),
+    )
+
+    scored = add_temporal_consistency_scores(
+        [candidate],
+        reference_histogram=reference.attributes["appearance_hsv_histogram"],
+        reference_radius_px=reference.resolved_radius_px,
+    )
+
+    assert len(scored) == 1
+    assert scored[0].attributes["appearance_consistency_score"] > 0.9
+    assert scored[0].attributes["radius_stability_score"] > 0.8
+
+
 def _candidate(
     *,
     confidence: float,
@@ -123,4 +171,3 @@ def _candidate(
         source="test",
         attributes=attributes or {},
     )
-

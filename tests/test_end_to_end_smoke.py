@@ -33,6 +33,7 @@ def test_smoke_pipeline_with_test_doubles_creates_challenge_artifacts(tmp_path):
     )
 
     assert result.detection_video_written is True
+    assert result.candidate_debug_video_written is True
     assert result.trajectory_video_written is True
     assert result.top_view_video_written is True
     assert result.tracking_csv_written is True
@@ -68,6 +69,7 @@ def test_cli_smoke_path_creates_detection_csv_and_manifest_metadata(tmp_path):
 
     assert exit_code == 0
     assert (output_dir / "detection_overlay.mp4").exists()
+    assert (output_dir / "debug_candidates.mp4").exists()
     assert (output_dir / "tracking_data.csv").exists()
     assert (output_dir / "run_metadata.json").exists()
 
@@ -108,6 +110,7 @@ def test_output_manifest_documents_every_default_deliverable():
 
     expected = {
         "detection_overlay.mp4": "detection",
+        "debug_candidates.mp4": "diagnostic",
         "trajectory_overlay.mp4": "trajectory",
         "top_view_estimated.mp4": "top-view",
         "tracking_data.csv": "tabular",

@@ -16,7 +16,7 @@ This implementation treats the object as a generic ball. It does not assume the 
 ```txt
 RGB video
 -> VideoReader
--> MotionDetector and future optional detectors
+-> ColorSaliencyDetector, CircleBlobDetector, MotionDetector
 -> candidate fusion
 -> BallTracker with constant-velocity Kalman filter
 -> optional metric depth estimation
@@ -31,9 +31,12 @@ RGB video
 The default detector stack is non-ML and generic:
 
 - `ColorSaliencyDetector`: finds small compact high-saturation objects without requiring a fixed hue.
+- `CircleBlobDetector`: finds small compact circular blobs from image edges without requiring saturation.
 - `MotionDetector`: finds compact moving objects using frame differencing.
 
 The color-saliency detector exists because the challenge video contains a small saturated ball on a mostly gray floor while the person creates much larger motion. It does not hardcode red; blue, green, or other saturated balls can also be candidates.
+
+The circle/blob detector is a weak signal for less saturated balls. It looks for compact, near-round image regions and rejects large body-sized shapes by radius, area, aspect ratio, circularity, and fill ratio. It is not reliable enough to drive tracking alone, but it gives the tracker candidates when color saliency is weak.
 
 The motion detector:
 
@@ -80,6 +83,15 @@ Each frame is marked as:
 - `lost`: the gap exceeded the configured missing-frame limit
 
 The tracker does not invent confident detections during long occlusions.
+
+After the first detected object, the tracker also stores a small HSV histogram for that candidate and uses it as a temporal consistency cue. Future candidates are scored by:
+
+- distance from the Kalman prediction
+- fused candidate confidence
+- radius stability relative to the current track
+- appearance histogram similarity relative to the current track
+
+This is not a fixed-color rule. A red, blue, multicolor, or patterned ball can be tracked as long as its appearance is reasonably stable across adjacent visible frames.
 
 ## Metric Depth
 
@@ -149,6 +161,7 @@ Validation status is written with each metric estimate.
 Videos:
 
 - `detection_overlay.mp4`: current detection/tracking status
+- `debug_candidates.mp4`: detector candidates before tracker association
 - `trajectory_overlay.mp4`: historical image-space path
 - `top_view_estimated.mp4`: estimated metric top-view or relative fallback map
 

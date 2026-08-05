@@ -25,6 +25,7 @@ def test_pipeline_with_depth_disabled_writes_tracking_rows_and_detection_video(t
     assert result.processed_frames == 5
     assert result.tracked_states
     assert result.detection_video_written is True
+    assert result.candidate_debug_video_written is True
     assert result.trajectory_video_written is True
     assert result.top_view_video_written is True
     assert result.tracking_csv_written is True

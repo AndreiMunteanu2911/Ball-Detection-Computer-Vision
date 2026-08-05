@@ -13,9 +13,10 @@ class CandidateAssociationConfig:
     """Controls how detections are matched to tracker predictions."""
 
     max_distance_px: float = 80.0
-    distance_weight: float = 0.55
-    confidence_weight: float = 0.35
-    size_weight: float = 0.10
+    distance_weight: float = 0.45
+    confidence_weight: float = 0.25
+    size_weight: float = 0.15
+    appearance_weight: float = 0.15
 
 
 def select_best_candidate(
@@ -62,13 +63,22 @@ def _association_score(
         return 0.0
 
     distance_score = 1.0 - distance / config.max_distance_px
-    size_score = _size_consistency_score(candidate, predicted_radius_px)
+    size_score = candidate.attributes.get("radius_stability_score")
+    if size_score is None:
+        size_score = _size_consistency_score(candidate, predicted_radius_px)
+    appearance_score = candidate.attributes.get("appearance_consistency_score")
 
-    return (
+    score = (
         distance_score * config.distance_weight
         + candidate.confidence * config.confidence_weight
-        + size_score * config.size_weight
+        + float(size_score) * config.size_weight
     )
+    total_weight = config.distance_weight + config.confidence_weight + config.size_weight
+    if appearance_score is not None:
+        score += float(appearance_score) * config.appearance_weight
+        total_weight += config.appearance_weight
+
+    return score / total_weight if total_weight else 0.0
 
 
 def _size_consistency_score(
@@ -81,4 +91,3 @@ def _size_consistency_score(
     ratio = candidate.resolved_radius_px / predicted_radius_px
     compact_ratio = min(ratio, 1.0 / ratio)
     return max(0.0, min(1.0, compact_ratio))
-

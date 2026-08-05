@@ -19,12 +19,19 @@ from ball_tracker.depth import (
     sample_depth_for_state,
 )
 from ball_tracker.depth.metric_depth import MetricDepthError, MetricDepthUnavailableError
-from ball_tracker.detectors import ColorSaliencyDetector, MotionDetector, rank_candidates
+from ball_tracker.detectors import (
+    CircleBlobDetector,
+    ColorSaliencyDetector,
+    MotionDetector,
+    enrich_candidate_with_appearance,
+    rank_candidates,
+)
 from ball_tracker.export import export_tracking_csv, export_tracking_xlsx
 from ball_tracker.models import DetectionCandidate, TrackedState
 from ball_tracker.paths import OutputPaths, ensure_output_dir, resolve_output_paths
 from ball_tracker.rendering import (
     TrajectoryOverlay,
+    draw_candidate_debug_overlay,
     draw_detection_overlay,
     generate_top_view_video,
 )
@@ -62,6 +69,7 @@ class PipelineResult:
     tracked_states: list[TrackedState]
     processed_frames: int
     detection_video_written: bool
+    candidate_debug_video_written: bool
     trajectory_video_written: bool
     top_view_video_written: bool
     tracking_csv_written: bool
@@ -85,6 +93,7 @@ class BallTrackingPipeline:
         self.config = config
         self.detectors = detectors if detectors is not None else [
             ColorSaliencyDetector(),
+            CircleBlobDetector(),
             MotionDetector(),
         ]
         self.tracker = tracker or BallTracker()
@@ -121,6 +130,11 @@ class BallTrackingPipeline:
                 fps=metadata.fps,
                 frame_size=metadata.frame_size,
             )
+            debug_writer = create_video_writer(
+                output_paths.candidate_debug_video,
+                fps=metadata.fps,
+                frame_size=metadata.frame_size,
+            )
             trajectory_writer = create_video_writer(
                 output_paths.trajectory_video,
                 fps=metadata.fps,
@@ -154,10 +168,12 @@ class BallTrackingPipeline:
                         depth_failures += int(failed_depth)
                         states.append(state)
 
+                    debug_writer.write(draw_candidate_debug_overlay(frame.image, candidates))
                     writer.write(draw_detection_overlay(frame.image, state))
                     trajectory_writer.write(trajectory_overlay.draw(frame.image, state))
             finally:
                 writer.release()
+                debug_writer.release()
                 trajectory_writer.release()
 
         self._emit_progress("writing_exports", "Writing CSV and XLSX tracking data")
@@ -181,6 +197,7 @@ class BallTrackingPipeline:
                 "depth_failures": depth_failures,
                 "outputs": {
                     "detection_video": str(output_paths.detection_video),
+                    "candidate_debug_video": str(output_paths.candidate_debug_video),
                     "trajectory_video": str(output_paths.trajectory_video),
                     "top_view_video": str(output_paths.top_view_video),
                     "tracking_csv": str(output_paths.csv),
@@ -203,6 +220,7 @@ class BallTrackingPipeline:
             tracked_states=states,
             processed_frames=processed_frames,
             detection_video_written=output_paths.detection_video.exists(),
+            candidate_debug_video_written=output_paths.candidate_debug_video.exists(),
             trajectory_video_written=output_paths.trajectory_video.exists(),
             top_view_video_written=output_paths.top_view_video.exists(),
             tracking_csv_written=output_paths.csv.exists(),
@@ -233,6 +251,9 @@ class BallTrackingPipeline:
         candidates: list[DetectionCandidate] = []
         for detector in self.detectors:
             candidates.extend(detector.detect(frame))
+        candidates = [
+            enrich_candidate_with_appearance(frame.image, candidate) for candidate in candidates
+        ]
         return rank_candidates(candidates)
 
     def _attach_metric_estimate(

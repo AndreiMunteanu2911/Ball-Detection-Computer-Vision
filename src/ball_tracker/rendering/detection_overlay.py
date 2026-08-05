@@ -5,7 +5,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from ball_tracker.models import TrackedState, TrackingStatus
+from ball_tracker.models import DetectionCandidate, TrackedState, TrackingStatus
 
 
 _STATUS_COLORS = {
@@ -50,6 +50,50 @@ def draw_detection_overlay(frame: np.ndarray, state: TrackedState | None) -> np.
     return rendered
 
 
+def draw_candidate_debug_overlay(
+    frame: np.ndarray,
+    candidates: list[DetectionCandidate],
+    *,
+    max_candidates: int = 12,
+) -> np.ndarray:
+    """Draw detector candidates and scores before tracker association."""
+
+    rendered = frame.copy()
+    if not candidates:
+        _draw_label(rendered, "no candidates", (12, 26), (180, 180, 180))
+        return rendered
+
+    for rank, candidate in enumerate(candidates[:max_candidates], start=1):
+        bbox = candidate.bbox
+        x0 = int(round(bbox.x))
+        y0 = int(round(bbox.y))
+        x1 = int(round(bbox.x + bbox.width))
+        y1 = int(round(bbox.y + bbox.height))
+        center = (
+            int(round(candidate.resolved_center.x)),
+            int(round(candidate.resolved_center.y)),
+        )
+        radius = max(2, int(round(candidate.resolved_radius_px)))
+        color = _candidate_color(candidate.source)
+        thickness = 2 if rank == 1 else 1
+        cv2.rectangle(rendered, (x0, y0), (x1, y1), color, thickness, cv2.LINE_AA)
+        cv2.circle(rendered, center, radius, color, thickness, cv2.LINE_AA)
+        cv2.circle(rendered, center, 2, color, -1, cv2.LINE_AA)
+        label = f"{rank} {candidate.source} {candidate.confidence:.2f}"
+        _draw_label(rendered, label, (max(0, x0), max(18, y0 - 6)), color)
+
+    return rendered
+
+
+def _candidate_color(source: str) -> tuple[int, int, int]:
+    colors = {
+        "color_saliency": (0, 128, 255),
+        "circle_blob": (255, 180, 0),
+        "motion": (0, 220, 0),
+    }
+    return colors.get(source, (220, 220, 220))
+
+
 def _draw_label(
     frame: np.ndarray,
     text: str,
@@ -70,4 +114,3 @@ def _draw_label(
         thickness=-1,
     )
     cv2.putText(frame, text, (x + 4, y), font, scale, color, thickness, cv2.LINE_AA)
-
