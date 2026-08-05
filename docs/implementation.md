@@ -1,0 +1,145 @@
+# Implementation Notes
+
+## Challenge Mapping
+
+The original challenge asks for four outputs:
+
+- 2D ball detection video.
+- 3D ball position and distance versus time.
+- Trajectory overlay video.
+- Top-view 2D map with camera and ball trajectory.
+
+This implementation treats the object as a generic ball. It does not assume the classic football hexagonal pattern, a specific color, or a physical diameter.
+
+## Pipeline
+
+```txt
+RGB video
+-> VideoReader
+-> MotionDetector and future optional detectors
+-> candidate fusion
+-> BallTracker with constant-velocity Kalman filter
+-> optional metric depth estimation
+-> robust depth sampling
+-> pixel/depth projection to camera coordinates
+-> temporal and scene-context confidence validation
+-> videos, CSV, XLSX, metadata
+```
+
+## 2D Detection
+
+The first detector is non-ML and generic:
+
+- convert frames to grayscale
+- compare adjacent frames
+- threshold motion
+- clean the mask with morphology
+- extract contours
+- score each contour using:
+  - area
+  - aspect ratio
+  - circularity
+  - fill ratio
+  - motion density
+
+Color is only supported as optional appearance metadata. It is not a required detection rule.
+
+## Candidate Fusion
+
+Candidates are ranked with weighted soft signals:
+
+```txt
+fused_confidence =
+  base_confidence * w_base
++ compactness_score * w_compactness
++ motion_score * w_motion
++ appearance_score * w_appearance
+```
+
+Appearance is optional. If no appearance score exists, fusion still works.
+
+## Tracking
+
+The tracker uses a constant-velocity Kalman model in image coordinates:
+
+```txt
+state = [x_px, y_px, vx_px_s, vy_px_s]
+```
+
+Each frame is marked as:
+
+- `detected`: a candidate was associated with the prediction
+- `predicted`: no candidate was found, but the gap is short enough to keep the track alive
+- `lost`: the gap exceeded the configured missing-frame limit
+
+The tracker does not invent confident detections during long occlusions.
+
+## Metric Depth
+
+Depth estimation is optional and isolated behind `DepthEstimator`.
+
+Supported contracts:
+
+- `NoDepthEstimator`: deterministic no-depth fallback
+- `MetricDepthEstimator`: wrapper for concrete metric-depth backends
+- `DepthAnythingV2MetricBackend`: optional adapter shape for Depth Anything V2 metric checkpoints
+
+Metric depth is sampled after 2D tracking. The depth model does not control object tracking.
+
+Sampling preference:
+
+```txt
+ball mask depth values
+-> center patch depth values
+-> reject NaN, inf, non-positive, and out-of-range values
+-> median depth
+```
+
+## Projection Formula
+
+Given a tracked pixel `(u, v)`, sampled depth `Z`, and intrinsics `(fx, fy, cx, cy)`:
+
+```txt
+X = (u - cx) * Z / fx
+Y = (v - cy) * Z / fy
+distance = sqrt(X^2 + Y^2 + Z^2)
+```
+
+When exact camera intrinsics are unavailable, the project estimates focal length from image width and horizontal field of view:
+
+```txt
+fx = width / (2 * tan(horizontal_fov / 2))
+fy = fx
+cx = (width - 1) / 2
+cy = (height - 1) / 2
+```
+
+## Validation
+
+Scene/context validation adjusts confidence only. It does not overwrite coordinates.
+
+Current checks:
+
+- impossible or unlikely depth jumps
+- very large image-space velocity
+- availability of optional scene-context validation
+
+Validation status is written with each metric estimate.
+
+## Outputs
+
+Videos:
+
+- `detection_overlay.mp4`: current detection/tracking status
+- `trajectory_overlay.mp4`: historical image-space path
+- `top_view_estimated.mp4`: estimated metric top-view or relative fallback map
+
+Tables:
+
+- `tracking_data.csv`
+- `tracking_data.xlsx`
+
+Metadata:
+
+- `run_metadata.json`
+
