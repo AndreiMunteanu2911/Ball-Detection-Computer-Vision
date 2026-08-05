@@ -57,8 +57,8 @@ def test_short_occlusion_emits_predicted_states_without_dropping_track():
     assert 0.0 < predicted.confidence < second.confidence
 
 
-def test_long_occlusion_marks_track_lost_instead_of_inventing_confident_detection():
-    tracker = BallTracker(BallTrackerConfig(max_missing_frames=1))
+def test_long_occlusion_continues_low_confidence_motion_prediction():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=1, max_prediction_frames=4))
 
     tracker.update(
         frame_index=0,
@@ -66,10 +66,27 @@ def test_long_occlusion_marks_track_lost_instead_of_inventing_confident_detectio
         candidates=[_candidate(frame_index=0, timestamp_s=0.0, center=Point2D(10, 10))],
     )
     predicted = tracker.update(frame_index=1, timestamp_s=0.1, candidates=[])
-    lost = tracker.update(frame_index=2, timestamp_s=0.2, candidates=[])
+    continued_prediction = tracker.update(frame_index=2, timestamp_s=0.2, candidates=[])
 
     assert predicted is not None
     assert predicted.status == TrackingStatus.PREDICTED
+    assert continued_prediction is not None
+    assert continued_prediction.status == TrackingStatus.PREDICTED
+    assert continued_prediction.confidence > 0.0
+
+
+def test_tracker_marks_lost_after_prediction_horizon_is_exhausted():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=1, max_prediction_frames=2))
+
+    tracker.update(
+        frame_index=0,
+        timestamp_s=0.0,
+        candidates=[_candidate(frame_index=0, timestamp_s=0.0, center=Point2D(10, 10))],
+    )
+    tracker.update(frame_index=1, timestamp_s=0.1, candidates=[])
+    tracker.update(frame_index=2, timestamp_s=0.2, candidates=[])
+    lost = tracker.update(frame_index=3, timestamp_s=0.3, candidates=[])
+
     assert lost is not None
     assert lost.status == TrackingStatus.LOST
     assert lost.confidence == 0.0
@@ -99,7 +116,7 @@ def test_tracker_reinitializes_after_long_occlusion_when_confident_candidate_ret
     )
 
     assert lost is not None
-    assert lost.status == TrackingStatus.LOST
+    assert lost.status == TrackingStatus.PREDICTED
     assert recovered is not None
     assert recovered.status == TrackingStatus.DETECTED
     assert recovered.center.x == 200
@@ -253,7 +270,7 @@ def test_tracker_reinitializes_to_returning_ball_after_offscreen_gap():
     assert recovered.center.x == 200
 
 
-def test_default_tracker_does_not_reinitialize_on_mediocre_background_candidate():
+def test_default_tracker_predicts_past_mediocre_background_candidate():
     tracker = BallTracker(BallTrackerConfig(max_missing_frames=1))
 
     tracker.update(
@@ -287,7 +304,7 @@ def test_default_tracker_does_not_reinitialize_on_mediocre_background_candidate(
     )
 
     assert state is not None
-    assert state.status == TrackingStatus.LOST
+    assert state.status == TrackingStatus.PREDICTED
 
 
 def test_association_prefers_near_prediction_over_far_high_confidence_candidate():

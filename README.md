@@ -8,11 +8,12 @@ The project tracks a generic ball without assuming a standard football appearanc
 
 - Generic moving-ball candidate detection using color saliency, circle/blob shape, motion, compactness, circularity, and temporal continuity.
 - Temporal appearance consistency using an HSV histogram of the tracked object, without assuming a fixed ball color.
-- Kalman-based tracking through noisy detections and short missed-detection gaps.
-- Camera-motion compensation for trajectory/top-view outputs when the camera jitters.
+- Kalman-based tracking through noisy detections and off-screen gaps with bounded prediction.
+- Camera-stabilized prediction for off-screen trajectory segments, using recent visible motion instead of camera jitter.
+- Camera-motion compensation for trajectory/top-view outputs when the camera moves or jitters.
 - Detection overlay video with distinct detected, predicted, and lost states.
 - Trajectory overlay video showing the path over time.
-- CSV and XLSX exports with pixel coordinates, status, confidence, and optional metric estimates.
+- CSV and XLSX exports with pixel coordinates, velocity, speed, acceleration, status, confidence, and optional metric estimates.
 - Estimated top-view video using metric `(X, Z)` when depth exists, otherwise a clearly labeled relative image-space map.
 - Optional metric-depth backend integration points for models such as Depth Anything V2 metric, Metric3D, or ZoeDepth.
 
@@ -134,6 +135,8 @@ Tracking exports include:
 frame, time_s, x_px, y_px,
 stabilized_x_px, stabilized_y_px,
 camera_offset_x_px, camera_offset_y_px,
+velocity_x_px_s, velocity_y_px_s, speed_px_s,
+acceleration_x_px_s2, acceleration_y_px_s2, acceleration_px_s2,
 radius_px,
 bbox_x, bbox_y, bbox_w, bbox_h,
 tracking_status, tracking_confidence,

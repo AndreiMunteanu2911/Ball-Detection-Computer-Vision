@@ -21,7 +21,9 @@ class BallTrackerConfig:
     """Controls temporal tracking behavior."""
 
     max_missing_frames: int = 8
+    max_prediction_frames: int = 120
     predicted_confidence_decay: float = 0.75
+    min_predicted_confidence: float = 0.02
     reinitialize_confidence: float = 0.75
     min_reinitialize_appearance_score: float = 0.20
     association: CandidateAssociationConfig = CandidateAssociationConfig()
@@ -41,6 +43,7 @@ class BallTracker:
         self._last_radius_px: float | None = None
         self._last_bbox: BoundingBox | None = None
         self._last_appearance_histogram: tuple[float, ...] | None = None
+        self._last_velocity_px_s: Point2D | None = None
         self._last_confidence: float = 0.0
         self._missing_frames = 0
 
@@ -72,18 +75,21 @@ class BallTracker:
 
         if selected is not None:
             corrected = self.kalman.correct(selected.resolved_center)
+            acceleration = self._acceleration(corrected.velocity, dt_s)
             self._missing_frames = 0
             self._last_timestamp_s = timestamp_s
             self._last_radius_px = selected.resolved_radius_px
             self._last_bbox = selected.bbox
             self._remember_appearance(selected)
             self._last_confidence = selected.confidence
+            self._last_velocity_px_s = corrected.velocity
             return _state_from_kalman(
                 frame_index=frame_index,
                 timestamp_s=timestamp_s,
                 kalman_state=corrected,
                 bbox=selected.bbox,
                 radius_px=selected.resolved_radius_px,
+                acceleration_px_s2=acceleration,
                 confidence=selected.confidence,
                 status=TrackingStatus.DETECTED,
                 source=selected.source,
@@ -96,9 +102,11 @@ class BallTracker:
             if reinitialized is not None:
                 return reinitialized
 
-        if self._missing_frames <= self.config.max_missing_frames:
+        if self._missing_frames <= self.config.max_prediction_frames:
+            acceleration = self._acceleration(predicted.velocity, dt_s)
             confidence = self._predicted_confidence()
             self._last_confidence = confidence
+            self._last_velocity_px_s = predicted.velocity
             predicted_bbox = _bbox_around(
                 predicted.position,
                 radius_px=self._last_radius_px or 1.0,
@@ -111,6 +119,7 @@ class BallTracker:
                 kalman_state=predicted,
                 bbox=predicted_bbox,
                 radius_px=self._last_radius_px,
+                acceleration_px_s2=acceleration,
                 confidence=confidence,
                 status=TrackingStatus.PREDICTED,
                 source="kalman",
@@ -123,12 +132,15 @@ class BallTracker:
         )
         self._last_bbox = lost_bbox
         self._last_confidence = 0.0
+        acceleration = self._acceleration(predicted.velocity, dt_s)
+        self._last_velocity_px_s = predicted.velocity
         return _state_from_kalman(
             frame_index=frame_index,
             timestamp_s=timestamp_s,
             kalman_state=predicted,
             bbox=lost_bbox,
             radius_px=self._last_radius_px,
+            acceleration_px_s2=acceleration,
             confidence=0.0,
             status=TrackingStatus.LOST,
             source="kalman",
@@ -174,6 +186,7 @@ class BallTracker:
         self._last_bbox = selected.bbox
         self._remember_appearance(selected)
         self._last_confidence = selected.confidence
+        self._last_velocity_px_s = initialized.velocity
         self._missing_frames = 0
 
         return _state_from_kalman(
@@ -182,6 +195,7 @@ class BallTracker:
             kalman_state=initialized,
             bbox=selected.bbox,
             radius_px=selected.resolved_radius_px,
+            acceleration_px_s2=Point2D(0.0, 0.0),
             confidence=selected.confidence,
             status=TrackingStatus.DETECTED,
             source=selected.source,
@@ -194,7 +208,15 @@ class BallTracker:
 
     def _predicted_confidence(self) -> float:
         confidence = self._last_confidence * self.config.predicted_confidence_decay
-        return max(0.0, min(1.0, confidence))
+        return max(self.config.min_predicted_confidence, min(1.0, confidence))
+
+    def _acceleration(self, velocity: Point2D, dt_s: float) -> Point2D:
+        if self._last_velocity_px_s is None:
+            return Point2D(0.0, 0.0)
+        return Point2D(
+            (velocity.x - self._last_velocity_px_s.x) / dt_s,
+            (velocity.y - self._last_velocity_px_s.y) / dt_s,
+        )
 
     def _remember_appearance(self, selected: DetectionCandidate) -> None:
         histogram = selected.attributes.get("appearance_hsv_histogram")
@@ -222,6 +244,7 @@ def _state_from_kalman(
     kalman_state: KalmanState,
     bbox: BoundingBox,
     radius_px: float | None,
+    acceleration_px_s2: Point2D,
     confidence: float,
     status: TrackingStatus,
     source: str,
@@ -232,6 +255,7 @@ def _state_from_kalman(
         center=kalman_state.position,
         bbox=bbox,
         velocity_px_s=kalman_state.velocity,
+        acceleration_px_s2=acceleration_px_s2,
         radius_px=radius_px,
         confidence=confidence,
         status=status,

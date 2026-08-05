@@ -139,10 +139,12 @@ class TrackedState:
     confidence: float
     status: TrackingStatus
     velocity_px_s: Point2D = field(default_factory=lambda: Point2D(0.0, 0.0))
+    acceleration_px_s2: Point2D = field(default_factory=lambda: Point2D(0.0, 0.0))
     radius_px: float | None = None
     metric: MetricEstimate | None = None
     source: str = "tracker"
     camera_offset_px: Point2D = field(default_factory=lambda: Point2D(0.0, 0.0))
+    stabilized_center_override: Point2D | None = None
     image_to_reference_transform: tuple[float, float, float, float, float, float] = (
         1.0,
         0.0,
@@ -171,6 +173,8 @@ class TrackedState:
     def stabilized_center(self) -> Point2D:
         """Return the center compensated for estimated camera motion."""
 
+        if self.stabilized_center_override is not None:
+            return self.stabilized_center_override
         return _transform_point(self.center, self.image_to_reference_transform)
 
     @property
@@ -203,6 +207,18 @@ class TrackedState:
             self.center.x - self.camera_offset_px.x,
             self.center.y - self.camera_offset_px.y,
         )
+
+    @property
+    def speed_px_s(self) -> float:
+        """Return image-space speed magnitude."""
+
+        return sqrt(self.velocity_px_s.x**2 + self.velocity_px_s.y**2)
+
+    @property
+    def acceleration_magnitude_px_s2(self) -> float:
+        """Return image-space acceleration magnitude."""
+
+        return sqrt(self.acceleration_px_s2.x**2 + self.acceleration_px_s2.y**2)
 
     @classmethod
     def from_detection(
@@ -238,6 +254,12 @@ class TrackedState:
             "stabilized_y_px": self.stabilized_center.y,
             "camera_offset_x_px": self.camera_offset_px.x,
             "camera_offset_y_px": self.camera_offset_px.y,
+            "velocity_x_px_s": self.velocity_px_s.x,
+            "velocity_y_px_s": self.velocity_px_s.y,
+            "speed_px_s": self.speed_px_s,
+            "acceleration_x_px_s2": self.acceleration_px_s2.x,
+            "acceleration_y_px_s2": self.acceleration_px_s2.y,
+            "acceleration_px_s2": self.acceleration_magnitude_px_s2,
             "radius_px": self.resolved_radius_px,
             "bbox_x": self.bbox.x,
             "bbox_y": self.bbox.y,

@@ -19,10 +19,11 @@ RGB video
 -> ColorSaliencyDetector, CircleBlobDetector, MotionDetector
 -> candidate fusion
 -> BallTracker with constant-velocity Kalman filter
+-> camera-motion compensation
+-> stabilized off-screen trajectory prediction
 -> optional metric depth estimation
 -> robust depth sampling
 -> pixel/depth projection to camera coordinates
--> camera-motion compensation for trajectory-style outputs
 -> temporal and scene-context confidence validation
 -> videos, CSV, XLSX, metadata
 ```
@@ -77,13 +78,13 @@ The tracker uses a constant-velocity Kalman model in image coordinates:
 state = [x_px, y_px, vx_px_s, vy_px_s]
 ```
 
-Each frame is marked as:
+Each tracked frame is marked as:
 
 - `detected`: a candidate was associated with the prediction
-- `predicted`: no candidate was found, but the gap is short enough to keep the track alive
-- `lost`: the gap exceeded the configured missing-frame limit
+- `predicted`: no candidate was accepted, so position is extrapolated from the Kalman velocity model
+- `lost`: the configured prediction horizon is exhausted
 
-The tracker does not invent confident detections during long occlusions.
+The tracker does not invent confident detections during occlusions. Predicted states are explicitly marked and have decaying confidence.
 
 After the first detected object, the tracker also stores a small HSV histogram for that candidate and uses it as a temporal consistency cue. Future candidates are scored by:
 
@@ -96,11 +97,13 @@ This is not a fixed-color rule. A red, blue, multicolor, or patterned ball can b
 
 When the tracker already has an appearance reference, candidates with a very different appearance are not allowed to reset the missing-frame counter just because they are near the Kalman prediction. This prevents a random background point from becoming the ball during an off-screen interval. If the ball leaves the frame and later returns, reinitialization ranks candidates by confidence, appearance consistency, and radius stability.
 
+For off-screen gaps, the tracker keeps emitting predicted positions up to `max_prediction_frames`. After camera motion is known, predicted states are reprojected in the stabilized first-frame coordinate system using the recent velocity from consecutive visible detections. This prevents camera jitter from bending the predicted trajectory and avoids learning fake velocity across an off-screen/reacquisition gap. Exported rows include velocity, speed, and acceleration estimates so predicted segments can be inspected separately from detected segments.
+
 ## Camera Motion Compensation
 
 The pipeline estimates global frame-to-frame camera motion with background feature tracking and a RANSAC affine transform. If affine estimation is unreliable, it falls back to phase-correlation translation. The raw `x_px` and `y_px` coordinates still describe where the ball appears in the current image, while `stabilized_x_px` and `stabilized_y_px` map the ball into the first-frame reference coordinate system.
 
-Trajectory and relative top-view rendering use stabilized coordinates and skip `lost` states. This reduces fake ball motion caused by a mostly static scene moving because of camera jitter.
+Trajectory and relative top-view rendering use stabilized coordinates and skip `lost` states. Predicted states use a stabilized-center override, so changing camera transforms during an off-screen interval do not add extra jitter to the displayed path. This reduces fake ball motion caused by a mostly static scene moving because of camera jitter.
 
 Top-view video scale is computed once from the full tracked trajectory before frames are rendered. The map is therefore zoomed out enough from the first frame and does not rescale during playback.
 

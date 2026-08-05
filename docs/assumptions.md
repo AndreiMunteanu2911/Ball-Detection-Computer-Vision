@@ -5,7 +5,8 @@
 The most reliable measured output is 2D image-space tracking:
 
 ```txt
-frame, time_s, x_px, y_px, radius_px, bbox, status, confidence
+frame, time_s, x_px, y_px, stabilized_x_px, stabilized_y_px,
+velocity, speed, acceleration, radius_px, bbox, status, confidence
 ```
 
 These values come from the video frames and tracker state.
@@ -62,7 +63,6 @@ Low-confidence segments should be inspected manually before drawing conclusions 
 - Strong camera motion can confuse motion detection.
 - Other compact moving objects can create false candidates.
 - Motion blur can reduce both detection and depth quality.
-- Long occlusions result in `lost` states.
+- Off-screen periods are extrapolated as low-confidence `predicted` states until the configured prediction horizon is exhausted. The extrapolation uses recent camera-stabilized velocity from visible frames and resets after reacquisition, so it should be treated as a visual estimate rather than a new detection.
 - Monocular metric-depth models can produce plausible but inaccurate meter values.
 - No metric depth backend means metric fields remain empty.
-

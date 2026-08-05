@@ -36,7 +36,7 @@ from ball_tracker.rendering import (
     draw_detection_overlay,
     generate_top_view_video,
 )
-from ball_tracker.tracking import BallTracker
+from ball_tracker.tracking import BallTracker, StabilizedPredictionProjector
 from ball_tracker.video_io import VideoFrame, VideoMetadata, VideoReader, create_video_writer
 
 
@@ -103,6 +103,7 @@ class BallTrackingPipeline:
         self.validator = validator or SceneContextValidator()
         self.progress_callback = progress_callback
         self.camera_motion_estimator = camera_motion_estimator or CameraMotionEstimator()
+        self.stabilized_prediction_projector = StabilizedPredictionProjector()
 
     def run(self) -> PipelineResult:
         """Execute the pipeline on the configured input video."""
@@ -112,6 +113,7 @@ class BallTrackingPipeline:
         ensure_output_dir(output_paths.output_dir)
         states: list[TrackedState] = []
         depth_failures = 0
+        self.stabilized_prediction_projector.reset()
 
         self._emit_progress("opening_video", "Opening input video")
         with VideoReader(self.config.input_path) as reader:
@@ -170,6 +172,7 @@ class BallTrackingPipeline:
                                 camera_motion.image_to_reference_transform
                             ),
                         )
+                        state = self.stabilized_prediction_projector.apply(state)
                         state, failed_depth = self._attach_metric_estimate(
                             frame=frame,
                             state=state,
