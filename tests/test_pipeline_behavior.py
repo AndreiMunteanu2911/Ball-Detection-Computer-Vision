@@ -6,7 +6,7 @@ import numpy as np
 from ball_tracker.config import DepthMode, load_config
 from ball_tracker.depth import DepthMapResult
 from ball_tracker.models import BoundingBox, DetectionCandidate, Point2D
-from ball_tracker.pipeline import run_pipeline
+from ball_tracker.pipeline import PipelineProgress, run_pipeline
 from ball_tracker.video_io import create_video_writer
 
 
@@ -66,6 +66,27 @@ def test_pipeline_records_predicted_or_lost_states_when_detector_misses_frames(t
     statuses = [state.status.value for state in result.tracked_states]
     assert "detected" in statuses
     assert "predicted" in statuses or "lost" in statuses
+
+
+def test_pipeline_reports_user_visible_progress(tmp_path):
+    video_path = tmp_path / "input.avi"
+    output_dir = tmp_path / "outputs"
+    _write_synthetic_video(video_path, frame_count=3)
+    config = load_config(
+        input_path=video_path,
+        output_dir=output_dir,
+        depth={"mode": DepthMode.NONE},
+    )
+    progress_events: list[PipelineProgress] = []
+
+    result = run_pipeline(config, progress_callback=progress_events.append)
+
+    stages = [event.stage for event in progress_events]
+    assert result.processed_frames == 3
+    assert "opening_video" in stages
+    assert stages.count("processing_frames") == 3
+    assert "writing_exports" in stages
+    assert stages[-1] == "complete"
 
 
 class _FakeDepthEstimator:

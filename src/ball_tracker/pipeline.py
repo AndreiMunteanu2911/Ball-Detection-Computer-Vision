@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
@@ -39,6 +40,19 @@ class Detector(Protocol):
 
 
 @dataclass(frozen=True)
+class PipelineProgress:
+    """Progress update emitted by a pipeline run."""
+
+    stage: str
+    message: str
+    current: int | None = None
+    total: int | None = None
+
+
+ProgressCallback = Callable[[PipelineProgress], None]
+
+
+@dataclass(frozen=True)
 class PipelineResult:
     """Summary of one pipeline run."""
 
@@ -66,23 +80,34 @@ class BallTrackingPipeline:
         tracker: BallTracker | None = None,
         depth_estimator: DepthEstimator | None = None,
         validator: SceneContextValidator | None = None,
+        progress_callback: ProgressCallback | None = None,
     ) -> None:
         self.config = config
         self.detectors = detectors if detectors is not None else [MotionDetector()]
         self.tracker = tracker or BallTracker()
         self.depth_estimator = depth_estimator or _depth_estimator_from_config(config)
         self.validator = validator or SceneContextValidator()
+        self.progress_callback = progress_callback
 
     def run(self) -> PipelineResult:
         """Execute the pipeline on the configured input video."""
 
+        self._emit_progress("initializing", "Preparing output paths")
         output_paths = resolve_output_paths(self.config)
         ensure_output_dir(output_paths.output_dir)
         states: list[TrackedState] = []
         depth_failures = 0
 
+        self._emit_progress("opening_video", "Opening input video")
         with VideoReader(self.config.input_path) as reader:
             metadata = reader.metadata
+            total_frames = metadata.frame_count if metadata.frame_count > 0 else None
+            self._emit_progress(
+                "opening_video",
+                f"Opened video: {metadata.width}x{metadata.height} at {metadata.fps:.2f} FPS",
+                current=0,
+                total=total_frames,
+            )
             intrinsics = estimate_intrinsics_from_horizontal_fov(
                 width=metadata.width,
                 height=metadata.height,
@@ -104,6 +129,12 @@ class BallTrackingPipeline:
                 processed_frames = 0
                 for frame in reader.frames():
                     processed_frames += 1
+                    self._emit_progress(
+                        "processing_frames",
+                        f"Processing frame {processed_frames}",
+                        current=processed_frames,
+                        total=total_frames,
+                    )
                     candidates = self._detect(frame)
                     state = self.tracker.update(
                         frame_index=frame.index,
@@ -126,13 +157,16 @@ class BallTrackingPipeline:
                 writer.release()
                 trajectory_writer.release()
 
+        self._emit_progress("writing_exports", "Writing CSV and XLSX tracking data")
         export_tracking_csv(output_paths.csv, states)
         export_tracking_xlsx(output_paths.xlsx, states)
+        self._emit_progress("writing_top_view", "Rendering top-view trajectory")
         top_view_result = generate_top_view_video(
             output_paths.top_view_video,
             states,
             fps=metadata.fps,
         )
+        self._emit_progress("writing_metadata", "Writing run metadata")
         _write_run_metadata(
             output_paths.metadata,
             result={
@@ -152,6 +186,12 @@ class BallTrackingPipeline:
                 "top_view_mode": top_view_result.mode,
             },
         )
+        self._emit_progress(
+            "complete",
+            f"Complete: processed {processed_frames} frames",
+            current=processed_frames,
+            total=total_frames,
+        )
 
         return PipelineResult(
             input_path=self.config.input_path,
@@ -165,6 +205,25 @@ class BallTrackingPipeline:
             tracking_csv_written=output_paths.csv.exists(),
             tracking_xlsx_written=output_paths.xlsx.exists(),
             depth_failures=depth_failures,
+        )
+
+    def _emit_progress(
+        self,
+        stage: str,
+        message: str,
+        *,
+        current: int | None = None,
+        total: int | None = None,
+    ) -> None:
+        if self.progress_callback is None:
+            return
+        self.progress_callback(
+            PipelineProgress(
+                stage=stage,
+                message=message,
+                current=current,
+                total=total,
+            )
         )
 
     def _detect(self, frame: VideoFrame) -> list[DetectionCandidate]:
@@ -220,6 +279,7 @@ def run_pipeline(
     tracker: BallTracker | None = None,
     depth_estimator: DepthEstimator | None = None,
     validator: SceneContextValidator | None = None,
+    progress_callback: ProgressCallback | None = None,
 ) -> PipelineResult:
     """Convenience wrapper for one pipeline run."""
 
@@ -229,6 +289,7 @@ def run_pipeline(
         tracker=tracker,
         depth_estimator=depth_estimator,
         validator=validator,
+        progress_callback=progress_callback,
     ).run()
 
 

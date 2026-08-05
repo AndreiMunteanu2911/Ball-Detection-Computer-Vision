@@ -7,8 +7,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import cv2
 import pandas as pd
 import streamlit as st
+from PIL import Image
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +19,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from ball_tracker.config import ConfigError, DepthMode, load_config  # noqa: E402
-from ball_tracker.pipeline import PipelineResult, run_pipeline  # noqa: E402
+from ball_tracker.pipeline import PipelineProgress, PipelineResult, run_pipeline  # noqa: E402
 
 
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "outputs" / "streamlit_run"
@@ -109,13 +111,19 @@ def _run_from_ui(
         st.error(str(exc))
         return
 
+    progress_bar = st.progress(0.0)
+    status_text = st.empty()
+    progress_callback = _streamlit_progress_callback(progress_bar, status_text)
+
     with st.spinner("Processing video"):
         try:
-            result = run_pipeline(config)
+            result = run_pipeline(config, progress_callback=progress_callback)
         except Exception as exc:  # pragma: no cover - Streamlit boundary
             st.error(f"Pipeline failed: {exc}")
             return
 
+    progress_bar.progress(1.0)
+    status_text.write("Complete")
     st.success(f"Processed {result.processed_frames} frames.")
     _render_result(result)
 
@@ -178,9 +186,99 @@ def _render_video(column, label: str, path: Path) -> None:
     with column:
         st.subheader(label)
         if path.exists():
-            st.video(str(path))
+            preview_path = _preview_gif_path(path)
+            if _ensure_gif_preview(path, preview_path):
+                st.image(str(preview_path), use_container_width=True)
+            else:
+                st.caption("Preview unavailable; download the video to view it.")
+            data = path.read_bytes()
+            st.download_button(
+                f"Download {label}",
+                data=data,
+                file_name=path.name,
+                mime=_video_format(path),
+                use_container_width=True,
+            )
         else:
             st.caption("Not generated")
+
+
+def _preview_gif_path(video_path: Path) -> Path:
+    preview_dir = video_path.parent / "previews"
+    return preview_dir / f"{video_path.stem}.gif"
+
+
+def _ensure_gif_preview(video_path: Path, preview_path: Path) -> bool:
+    if preview_path.exists() and preview_path.stat().st_mtime >= video_path.stat().st_mtime:
+        return True
+
+    preview_path.parent.mkdir(parents=True, exist_ok=True)
+    preview = _sample_video_preview(video_path)
+    if preview is None:
+        return False
+
+    first, *rest = preview.frames
+    first.save(
+        preview_path,
+        save_all=True,
+        append_images=rest,
+        duration=preview.frame_duration_ms,
+        loop=0,
+        optimize=True,
+    )
+    return True
+
+
+class _GifPreview:
+    def __init__(self, frames: list[Image.Image], frame_duration_ms: int) -> None:
+        self.frames = frames
+        self.frame_duration_ms = frame_duration_ms
+
+
+def _sample_video_preview(
+    video_path: Path,
+    *,
+    max_frames: int = 40,
+    max_width: int = 480,
+) -> _GifPreview | None:
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        return None
+
+    total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    if fps <= 0:
+        fps = 10.0
+    step = max(1, total_frames // max_frames) if total_frames > 0 else 1
+    frame_duration_ms = max(20, int(round((step / fps) * 1000)))
+    frames: list[Image.Image] = []
+    frame_index = 0
+
+    try:
+        while len(frames) < max_frames:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            if frame_index % step == 0:
+                frames.append(_frame_to_image(frame, max_width=max_width))
+            frame_index += 1
+    finally:
+        capture.release()
+
+    if not frames:
+        return None
+    return _GifPreview(frames=frames, frame_duration_ms=frame_duration_ms)
+
+
+def _frame_to_image(frame, *, max_width: int) -> Image.Image:
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    image = Image.fromarray(rgb)
+    if image.width <= max_width:
+        return image
+
+    scale = max_width / image.width
+    size = (max_width, max(1, int(round(image.height * scale))))
+    return image.resize(size, Image.Resampling.BILINEAR)
 
 
 def _download(column, label: str, path: Path, mime_type: str) -> None:
@@ -195,6 +293,36 @@ def _download(column, label: str, path: Path, mime_type: str) -> None:
             )
         else:
             st.button(label, disabled=True, use_container_width=True)
+
+
+def _streamlit_progress_callback(progress_bar, status_text):
+    def update(progress: PipelineProgress) -> None:
+        status_text.write(progress.message)
+        if progress.total and progress.current is not None:
+            progress_bar.progress(min(1.0, progress.current / progress.total))
+        elif progress.stage == "complete":
+            progress_bar.progress(1.0)
+        elif progress.stage in {"initializing", "opening_video"}:
+            progress_bar.progress(0.05)
+        elif progress.stage == "writing_exports":
+            progress_bar.progress(0.86)
+        elif progress.stage == "writing_top_view":
+            progress_bar.progress(0.93)
+        elif progress.stage == "writing_metadata":
+            progress_bar.progress(0.98)
+
+    return update
+
+
+def _video_format(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".mp4":
+        return "video/mp4"
+    if suffix == ".avi":
+        return "video/x-msvideo"
+    if suffix == ".mov":
+        return "video/quicktime"
+    return "video/mp4"
 
 
 if __name__ == "__main__":

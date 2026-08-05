@@ -13,8 +13,10 @@ dependencies = [
     "opencv-python",
     "openpyxl",
     "pandas",
+    "pillow",
     "pyyaml",
     "scipy",
+    "starlette>=0.46,<1.4",
     "streamlit",
     "tqdm",
 ]

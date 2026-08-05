@@ -3,8 +3,10 @@ numpy
 scipy
 pandas
 openpyxl
+pillow
 pytest
 pytest-cov
 tqdm
 pyyaml
 streamlit
+starlette>=0.46,<1.4
