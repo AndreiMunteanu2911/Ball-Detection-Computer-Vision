@@ -24,7 +24,7 @@ from ball_tracker.config import ConfigError, DepthMode, load_config  # noqa: E40
 from ball_tracker.pipeline import PipelineProgress, PipelineResult, run_pipeline  # noqa: E402
 
 
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "outputs" / "streamlit_run"
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "outputs"
 UPLOAD_DIR = PROJECT_ROOT / "outputs" / "streamlit_uploads"
 MODEL_DIR = PROJECT_ROOT / "models"
 MODEL_NAME_PATTERN = re.compile(
