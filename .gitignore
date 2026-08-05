@@ -3,3 +3,8 @@ dotLumen_SW-Challenge3.docx
 TODO.md
 outputs/*
 !outputs/.gitkeep
+.venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
