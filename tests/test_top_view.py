@@ -8,7 +8,9 @@ from ball_tracker.models import (
     TrackingStatus,
 )
 from ball_tracker.rendering.top_view import (
+    TopViewPoint,
     _relative_points,
+    _smooth_top_view_points,
     _top_view_context,
     TopViewRenderConfig,
     generate_top_view_video,
@@ -87,6 +89,41 @@ def test_relative_top_view_uses_full_trajectory_bounds_from_the_start():
     assert fixed_early_points[1][0] < 0.05
 
 
+def test_top_view_breaks_path_across_lost_gap():
+    states = [
+        _state(Point2D(10, 120), metric=None, frame_index=0),
+        _state(
+            Point2D(110, 120),
+            metric=None,
+            frame_index=1,
+            status=TrackingStatus.LOST,
+        ),
+        _state(Point2D(210, 120), metric=None, frame_index=2),
+    ]
+
+    frame, mode = render_top_view_frame(
+        states,
+        config=TopViewRenderConfig(frame_size=(320, 320), margin_px=70),
+    )
+
+    assert mode == "relative_image_space"
+    assert _is_background_near(frame, 160, 70)
+
+
+def test_top_view_smoothing_damps_single_frame_wiggle():
+    points = [
+        TopViewPoint(10, 20, 0.8, frame_index=0),
+        TopViewPoint(20, 40, 0.8, frame_index=1),
+        TopViewPoint(30, 20, 0.8, frame_index=2),
+    ]
+
+    smoothed = _smooth_top_view_points(points, alpha=0.5)
+
+    assert smoothed[1].y < points[1].y
+    assert smoothed[0] == points[0]
+    assert smoothed[2] == points[2]
+
+
 def test_top_view_video_is_written_for_metric_trajectory(tmp_path):
     output_path = tmp_path / "top_view.avi"
     states = [
@@ -113,6 +150,7 @@ def _state(
     *,
     metric: MetricEstimate | None,
     frame_index: int = 0,
+    status: TrackingStatus = TrackingStatus.DETECTED,
 ) -> TrackedState:
     return TrackedState(
         frame_index=frame_index,
@@ -121,7 +159,7 @@ def _state(
         bbox=BoundingBox(center.x - 5, center.y - 5, 10, 10),
         radius_px=5,
         confidence=0.8,
-        status=TrackingStatus.DETECTED,
+        status=status,
         metric=metric,
     )
 
@@ -139,3 +177,14 @@ def _metric(
         confidence=confidence,
         validation_status="temporally_consistent",
     )
+
+
+def _is_background_near(
+    frame: np.ndarray,
+    x: int,
+    y: int,
+    *,
+    radius: int = 2,
+) -> bool:
+    patch = frame[y - radius : y + radius + 1, x - radius : x + radius + 1]
+    return bool(np.all(patch == 245))

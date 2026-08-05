@@ -19,6 +19,7 @@ class TopViewRenderConfig:
     frame_size: tuple[int, int] = (720, 720)
     margin_px: int = 70
     low_confidence_threshold: float = 0.35
+    smoothing_alpha: float = 0.35
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,16 @@ class TopViewRenderContext:
     relative_y_range: float | None = None
 
 
+@dataclass(frozen=True)
+class TopViewPoint:
+    """One drawable top-view path point."""
+
+    x: float
+    y: float
+    confidence: float
+    frame_index: int
+
+
 def render_top_view_frame(
     states: list[TrackedState],
     *,
@@ -57,11 +68,20 @@ def render_top_view_frame(
 
     if metric_points:
         mode = "estimated_metric"
-        _draw_metric_map(canvas, metric_points, render_config, context=context)
+        _draw_metric_map(
+            canvas,
+            _smooth_top_view_points(metric_points, alpha=render_config.smoothing_alpha),
+            render_config,
+            context=context,
+        )
         _draw_label(canvas, "estimated top-view map (meters)", (18, 34))
     else:
         mode = "relative_image_space"
-        relative_points = _relative_points(states, context=context)
+        relative_points = _relative_path_points(
+            states,
+            context=context,
+            alpha=render_config.smoothing_alpha,
+        )
         _draw_relative_map(canvas, relative_points, render_config)
         _draw_label(canvas, "relative image-space map", (18, 34))
 
@@ -108,7 +128,7 @@ def generate_top_view_video(
 
 def _draw_metric_map(
     canvas: np.ndarray,
-    points: list[tuple[float, float, float]],
+    points: list[TopViewPoint],
     config: TopViewRenderConfig,
     *,
     context: TopViewRenderContext | None,
@@ -122,8 +142,8 @@ def _draw_metric_map(
     max_abs_x = context.metric_max_abs_x if context is not None else None
     max_z = context.metric_max_z if context is not None else None
     if max_abs_x is None or max_z is None:
-        xs = [x for x, _z, _confidence in points] + [0.0]
-        zs = [z for _x, z, _confidence in points] + [0.0]
+        xs = [point.x for point in points] + [0.0]
+        zs = [point.y for point in points] + [0.0]
         max_abs_x = max(1.0, max(abs(value) for value in xs))
         max_z = max(1.0, max(zs))
     usable_width = width - 2 * config.margin_px
@@ -131,19 +151,20 @@ def _draw_metric_map(
     scale = min(usable_width / (2.0 * max_abs_x), usable_height / max_z)
 
     pixel_points = [
-        (
-            int(round(origin[0] + x_m * scale)),
-            int(round(origin[1] - z_m * scale)),
-            confidence,
+        TopViewPoint(
+            x=int(round(origin[0] + point.x * scale)),
+            y=int(round(origin[1] - point.y * scale)),
+            confidence=point.confidence,
+            frame_index=point.frame_index,
         )
-        for x_m, z_m, confidence in points
+        for point in points
     ]
     _draw_path(canvas, pixel_points, config)
 
 
 def _draw_relative_map(
     canvas: np.ndarray,
-    points: list[tuple[float, float, float]],
+    points: list[TopViewPoint],
     config: TopViewRenderConfig,
 ) -> None:
     if not points:
@@ -153,19 +174,20 @@ def _draw_relative_map(
     width = canvas.shape[1]
     height = canvas.shape[0]
     pixel_points = [
-        (
-            int(round(config.margin_px + x_norm * (width - 2 * config.margin_px))),
-            int(round(config.margin_px + y_norm * (height - 2 * config.margin_px))),
-            confidence,
+        TopViewPoint(
+            x=int(round(config.margin_px + point.x * (width - 2 * config.margin_px))),
+            y=int(round(config.margin_px + point.y * (height - 2 * config.margin_px))),
+            confidence=point.confidence,
+            frame_index=point.frame_index,
         )
-        for x_norm, y_norm, confidence in points
+        for point in points
     ]
     _draw_path(canvas, pixel_points, config)
 
 
 def _draw_path(
     canvas: np.ndarray,
-    pixel_points: list[tuple[int, int, float]],
+    pixel_points: list[TopViewPoint],
     config: TopViewRenderConfig,
 ) -> None:
     if not pixel_points:
@@ -174,13 +196,24 @@ def _draw_path(
     for index in range(1, len(pixel_points)):
         previous = pixel_points[index - 1]
         current = pixel_points[index]
-        color = _confidence_color(current[2], config)
-        thickness = 2 if current[2] >= config.low_confidence_threshold else 1
-        cv2.line(canvas, previous[:2], current[:2], color, thickness, cv2.LINE_AA)
+        if current.frame_index != previous.frame_index + 1:
+            continue
 
-    for x_px, y_px, confidence in pixel_points:
-        color = _confidence_color(confidence, config)
-        cv2.circle(canvas, (x_px, y_px), 4, color, -1, cv2.LINE_AA)
+        color = _confidence_color(current.confidence, config)
+        thickness = 2 if current.confidence >= config.low_confidence_threshold else 1
+        cv2.line(
+            canvas,
+            (int(round(previous.x)), int(round(previous.y))),
+            (int(round(current.x)), int(round(current.y))),
+            color,
+            thickness,
+            cv2.LINE_AA,
+        )
+
+    for point in pixel_points:
+        color = _confidence_color(point.confidence, config)
+        center = (int(round(point.x)), int(round(point.y)))
+        cv2.circle(canvas, center, 4, color, -1, cv2.LINE_AA)
 
 
 def _confidence_color(
@@ -192,9 +225,14 @@ def _confidence_color(
     return (40, 130, 40)
 
 
-def _metric_points(states: list[TrackedState]) -> list[tuple[float, float, float]]:
+def _metric_points(states: list[TrackedState]) -> list[TopViewPoint]:
     return [
-        (state.metric.x_m, state.metric.z_m, state.metric.confidence)
+        TopViewPoint(
+            x=state.metric.x_m,
+            y=state.metric.z_m,
+            confidence=state.metric.confidence,
+            frame_index=state.frame_index,
+        )
         for state in states
         if state.metric is not None and state.status != TrackingStatus.LOST
     ]
@@ -205,11 +243,23 @@ def _relative_points(
     *,
     context: TopViewRenderContext | None,
 ) -> list[tuple[float, float, float]]:
+    return [
+        (point.x, point.y, point.confidence)
+        for point in _relative_path_points(states, context=context, alpha=0.35)
+    ]
+
+
+def _relative_path_points(
+    states: list[TrackedState],
+    *,
+    context: TopViewRenderContext | None,
+    alpha: float,
+) -> list[TopViewPoint]:
     if not states:
         return []
 
-    drawable_states = [state for state in states if state.status != TrackingStatus.LOST]
-    if not drawable_states:
+    source_points = _relative_source_points(states, alpha=alpha)
+    if not source_points:
         return []
 
     if (
@@ -224,42 +274,43 @@ def _relative_points(
         x_range = context.relative_x_range
         y_range = context.relative_y_range
     else:
-        x_values = [state.stabilized_center.x for state in drawable_states]
-        y_values = [state.stabilized_center.y for state in drawable_states]
+        x_values = [point.x for point in source_points]
+        y_values = [point.y for point in source_points]
         min_x = min(x_values)
         min_y = min(y_values)
         x_range = max(1.0, max(x_values) - min_x)
         y_range = max(1.0, max(y_values) - min_y)
     return [
-        (
-            max(0.0, min(1.0, (state.stabilized_center.x - min_x) / x_range)),
-            max(0.0, min(1.0, (state.stabilized_center.y - min_y) / y_range)),
-            state.confidence,
+        TopViewPoint(
+            x=max(0.0, min(1.0, (point.x - min_x) / x_range)),
+            y=max(0.0, min(1.0, (point.y - min_y) / y_range)),
+            confidence=point.confidence,
+            frame_index=point.frame_index,
         )
-        for state in drawable_states
+        for point in source_points
     ]
 
 
 def _top_view_context(states: list[TrackedState]) -> TopViewRenderContext:
-    metric_points = _metric_points(states)
-    drawable_states = [state for state in states if state.status != TrackingStatus.LOST]
+    metric_points = _smooth_top_view_points(_metric_points(states), alpha=0.35)
+    relative_points = _relative_source_points(states, alpha=0.35)
 
     metric_max_abs_x = None
     metric_max_z = None
     if metric_points:
-        xs = [x for x, _z, _confidence in metric_points] + [0.0]
-        zs = [z for _x, z, _confidence in metric_points] + [0.0]
+        xs = [point.x for point in metric_points] + [0.0]
+        zs = [point.y for point in metric_points] + [0.0]
         metric_max_abs_x = max(1.0, max(abs(value) for value in xs))
         metric_max_z = max(1.0, max(zs))
 
-    if not drawable_states:
+    if not relative_points:
         return TopViewRenderContext(
             metric_max_abs_x=metric_max_abs_x,
             metric_max_z=metric_max_z,
         )
 
-    x_values = [state.stabilized_center.x for state in drawable_states]
-    y_values = [state.stabilized_center.y for state in drawable_states]
+    x_values = [point.x for point in relative_points]
+    y_values = [point.y for point in relative_points]
     min_x = min(x_values)
     min_y = min(y_values)
     return TopViewRenderContext(
@@ -270,6 +321,60 @@ def _top_view_context(states: list[TrackedState]) -> TopViewRenderContext:
         relative_x_range=max(1.0, max(x_values) - min_x),
         relative_y_range=max(1.0, max(y_values) - min_y),
     )
+
+
+def _relative_source_points(states: list[TrackedState], *, alpha: float) -> list[TopViewPoint]:
+    points = [
+        TopViewPoint(
+            x=state.stabilized_center.x,
+            y=state.stabilized_center.y,
+            confidence=state.confidence,
+            frame_index=state.frame_index,
+        )
+        for state in states
+        if state.status != TrackingStatus.LOST
+    ]
+    return _smooth_top_view_points(points, alpha=alpha)
+
+
+def _smooth_top_view_points(
+    points: list[TopViewPoint],
+    *,
+    alpha: float,
+) -> list[TopViewPoint]:
+    if len(points) < 3:
+        return points
+
+    neighbor_weight = (1.0 - alpha) / 2.0
+    smoothed = []
+    for index, point in enumerate(points):
+        if index == 0 or index == len(points) - 1:
+            smoothed.append(point)
+            continue
+
+        previous = points[index - 1]
+        current = point
+        next_point = points[index + 1]
+        if (
+            current.frame_index != previous.frame_index + 1
+            or next_point.frame_index != current.frame_index + 1
+        ):
+            smoothed.append(point)
+            continue
+
+        smoothed.append(
+            TopViewPoint(
+                x=neighbor_weight * previous.x
+                + alpha * current.x
+                + neighbor_weight * next_point.x,
+                y=neighbor_weight * previous.y
+                + alpha * current.y
+                + neighbor_weight * next_point.y,
+                confidence=current.confidence,
+                frame_index=current.frame_index,
+            )
+        )
+    return smoothed
 
 
 def _draw_label(canvas: np.ndarray, text: str, origin: tuple[int, int]) -> None:

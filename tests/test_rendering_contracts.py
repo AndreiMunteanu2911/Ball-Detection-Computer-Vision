@@ -13,6 +13,10 @@ from ball_tracker.rendering import (
     draw_detection_overlay,
     draw_trajectory_overlay,
 )
+from ball_tracker.rendering.trajectory_overlay import (
+    TrajectoryPoint,
+    _smooth_path_points,
+)
 
 
 def test_detection_overlay_preserves_frame_dimensions():
@@ -84,7 +88,34 @@ def test_draw_trajectory_overlay_uses_complete_state_history():
 
     assert rendered.shape == frame.shape
     assert _has_non_black_near(rendered, 20, 40)
-    assert _has_non_black_near(rendered, 40, 40)
+    assert _has_non_black_near(rendered, 50, 40)
+
+
+def test_trajectory_overlay_breaks_path_across_lost_gap():
+    frame = np.zeros((80, 120, 3), dtype=np.uint8)
+    states = [
+        _state(TrackingStatus.DETECTED, center=Point2D(10, 40), frame_index=0),
+        _state(TrackingStatus.LOST, center=Point2D(50, 40), frame_index=1),
+        _state(TrackingStatus.DETECTED, center=Point2D(90, 40), frame_index=2),
+    ]
+
+    rendered = draw_trajectory_overlay(frame, states)
+
+    assert not _has_non_black_near(rendered, 50, 40)
+
+
+def test_trajectory_smoothing_damps_single_frame_wiggle():
+    points = [
+        TrajectoryPoint(Point2D(10, 20), TrackingStatus.DETECTED, frame_index=0),
+        TrajectoryPoint(Point2D(20, 40), TrackingStatus.DETECTED, frame_index=1),
+        TrajectoryPoint(Point2D(30, 20), TrackingStatus.DETECTED, frame_index=2),
+    ]
+
+    smoothed = _smooth_path_points(points, alpha=0.5)
+
+    assert smoothed[1].position.y < points[1].position.y
+    assert smoothed[0] == points[0]
+    assert smoothed[2] == points[2]
 
 
 def _state(
