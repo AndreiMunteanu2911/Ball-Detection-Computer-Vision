@@ -65,6 +65,64 @@ outputs/
 
 The project does not hardcode ball diameter. It does not require the user to click calibration points.
 
+### Depth Anything V2 Metric Setup
+
+The implemented metric backend is Depth Anything V2 metric. It requires PyTorch, the Depth Anything V2 source package, and a metric checkpoint.
+
+Clone the model repository inside this project:
+
+```powershell
+cd C:\Projects\Ball-Detection-Computer-Vision
+mkdir third_party
+git clone https://github.com/DepthAnything/Depth-Anything-V2.git third_party\Depth-Anything-V2
+```
+
+Install only the runtime dependencies needed by this project's inference adapter. Do not install the full Depth Anything metric requirements on Python 3.13 because they include `open3d`, which may not have Python 3.13 Windows wheels.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch torchvision
+```
+
+Optional acceleration for CUDA environments:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install xformers
+```
+
+If `xformers` is unavailable for your Python/PyTorch/Windows combination, the depth model can still run without it.
+
+Make the cloned repository importable when running the CLI or UI:
+
+```powershell
+$env:PYTHONPATH="$PWD\third_party\Depth-Anything-V2;$env:PYTHONPATH"
+```
+
+Download one metric checkpoint from the official Depth Anything V2 metric-depth README and save it under `models/`. For outdoor videos, start with the small Virtual KITTI checkpoint:
+
+```powershell
+mkdir models
+curl.exe -L `
+  "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small/resolve/main/depth_anything_v2_metric_vkitti_vits.pth?download=true" `
+  -o "models\depth_anything_v2_metric_vkitti_vits.pth"
+```
+
+Run with metric depth:
+
+```powershell
+.\.venv\Scripts\python.exe -m ball_tracker.cli `
+  --input rgb.avi `
+  --output-dir outputs_depth `
+  --depth-mode ai_metric_depth_estimate `
+  --depth-backend depth_anything_v2 `
+  --depth-checkpoint models\depth_anything_v2_metric_vkitti_vits.pth `
+  --depth-encoder vits `
+  --depth-dataset vkitti `
+  --depth-max-depth 80 `
+  --depth-device auto
+```
+
+Use `hypersim` with `max_depth=20` for indoor-style scenes and `vkitti` with `max_depth=80` for outdoor/driving-style scenes. The Streamlit UI automatically detects checkpoints matching `models/depth_anything_v2_metric_<dataset>_<encoder>.pth` and prefers outdoor `vkitti` models when present. Keep strict depth off while setting this up; turn it on only when you want the run to fail if the metric backend is not actually available.
+
 ## Output Columns
 
 Tracking exports include:

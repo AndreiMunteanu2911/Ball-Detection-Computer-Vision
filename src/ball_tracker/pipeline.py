@@ -298,7 +298,15 @@ def _depth_estimator_from_config(config: AppConfig) -> DepthEstimator:
         return NoDepthEstimator()
 
     try:
-        estimator = create_metric_depth_estimator(required=False)
+        estimator = create_metric_depth_estimator(
+            preferred_backend=config.depth.backend,
+            checkpoint_path=config.depth.checkpoint_path,
+            encoder=config.depth.encoder,
+            dataset=config.depth.dataset,
+            max_depth_m=config.depth.max_depth_m,
+            device=config.depth.device,
+            required=False,
+        )
     except MetricDepthUnavailableError:
         estimator = None
 

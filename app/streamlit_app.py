@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -24,6 +26,23 @@ from ball_tracker.pipeline import PipelineProgress, PipelineResult, run_pipeline
 
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "outputs" / "streamlit_run"
 UPLOAD_DIR = PROJECT_ROOT / "outputs" / "streamlit_uploads"
+MODEL_DIR = PROJECT_ROOT / "models"
+MODEL_NAME_PATTERN = re.compile(
+    r"depth_anything_v2_metric_(?P<dataset>hypersim|vkitti)_(?P<encoder>vits|vitb|vitl)\.pth$",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class DepthCheckpoint:
+    path: Path
+    dataset: str
+    encoder: str
+
+    @property
+    def label(self) -> str:
+        scene = "outdoor" if self.dataset == "vkitti" else "indoor"
+        return f"{self.path.name} ({scene}, {self.encoder})"
 
 
 def main() -> None:
@@ -48,7 +67,36 @@ def main() -> None:
         strict_depth = st.checkbox("Strict depth", value=False)
         frame_stride = st.number_input("Depth frame stride", min_value=1, value=1, step=1)
         fov = st.slider("Estimated horizontal FOV", min_value=30.0, max_value=120.0, value=69.0)
-        run_requested = st.button("Run", type="primary", use_container_width=True)
+        depth_checkpoint = ""
+        depth_encoder = "vits"
+        depth_dataset = "hypersim"
+        depth_max_depth = 20.0
+        depth_device = "auto"
+        if depth_mode == DepthMode.AI_METRIC_DEPTH_ESTIMATE.value:
+            st.divider()
+            selected_checkpoint = _select_depth_checkpoint()
+            if selected_checkpoint is not None:
+                depth_checkpoint = _display_path(selected_checkpoint.path)
+                depth_encoder = selected_checkpoint.encoder
+                depth_dataset = selected_checkpoint.dataset
+                st.caption(f"Using `{depth_checkpoint}`")
+            else:
+                depth_checkpoint = st.text_input("Depth checkpoint path")
+                depth_encoder = st.selectbox("Depth encoder", options=["vits", "vitb", "vitl"])
+                depth_dataset = st.selectbox(
+                    "Depth dataset",
+                    options=["vkitti", "hypersim"],
+                    help="Use vkitti for outdoor videos; hypersim is indoor.",
+                )
+            default_max_depth = _default_max_depth(depth_dataset)
+            depth_max_depth = st.number_input(
+                "Depth max distance",
+                min_value=1.0,
+                value=default_max_depth,
+                step=1.0,
+            )
+            depth_device = st.selectbox("Depth device", options=["auto", "cpu", "cuda", "cuda:0"])
+        run_requested = st.button("Run", type="primary", width="stretch")
 
     if run_requested:
         if input_path is None:
@@ -61,9 +109,72 @@ def main() -> None:
             strict_depth=strict_depth,
             frame_stride=int(frame_stride),
             horizontal_fov_deg=float(fov),
+            depth_checkpoint=depth_checkpoint,
+            depth_encoder=depth_encoder,
+            depth_dataset=depth_dataset,
+            depth_max_depth=float(depth_max_depth),
+            depth_device=depth_device,
         )
     else:
         _render_existing_outputs(output_dir)
+
+
+def _select_depth_checkpoint() -> DepthCheckpoint | None:
+    checkpoints = _discover_depth_checkpoints()
+    if not checkpoints:
+        st.info("No checkpoints found in `models`. Download a `.pth` model or paste a path.")
+        return None
+
+    selected_label = st.selectbox(
+        "Depth model",
+        options=[checkpoint.label for checkpoint in checkpoints],
+        index=_preferred_checkpoint_index(checkpoints),
+    )
+    return checkpoints[[checkpoint.label for checkpoint in checkpoints].index(selected_label)]
+
+
+def _discover_depth_checkpoints() -> list[DepthCheckpoint]:
+    if not MODEL_DIR.exists():
+        return []
+
+    checkpoints: list[DepthCheckpoint] = []
+    for path in sorted(MODEL_DIR.glob("*.pth")):
+        match = MODEL_NAME_PATTERN.match(path.name)
+        if match is None:
+            continue
+        checkpoints.append(
+            DepthCheckpoint(
+                path=path,
+                dataset=match.group("dataset").lower(),
+                encoder=match.group("encoder").lower(),
+            )
+        )
+    return sorted(
+        checkpoints,
+        key=lambda checkpoint: (
+            0 if checkpoint.dataset == "vkitti" else 1,
+            {"vits": 0, "vitb": 1, "vitl": 2}[checkpoint.encoder],
+            checkpoint.path.name,
+        ),
+    )
+
+
+def _preferred_checkpoint_index(checkpoints: list[DepthCheckpoint]) -> int:
+    for index, checkpoint in enumerate(checkpoints):
+        if checkpoint.dataset == "vkitti":
+            return index
+    return 0
+
+
+def _default_max_depth(dataset: str) -> float:
+    return 80.0 if dataset == "vkitti" else 20.0
+
+
+def _display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(PROJECT_ROOT))
+    except ValueError:
+        return str(path)
 
 
 def _input_path(input_mode: str) -> Path | None:
@@ -91,6 +202,11 @@ def _run_from_ui(
     strict_depth: bool,
     frame_stride: int,
     horizontal_fov_deg: float,
+    depth_checkpoint: str,
+    depth_encoder: str,
+    depth_dataset: str,
+    depth_max_depth: float,
+    depth_device: str,
 ) -> None:
     if not input_path.exists():
         st.error(f"Input video does not exist: {input_path}")
@@ -105,6 +221,12 @@ def _run_from_ui(
                 "strict": strict_depth,
                 "frame_stride": frame_stride,
                 "estimated_horizontal_fov_deg": horizontal_fov_deg,
+                "backend": "depth_anything_v2",
+                "checkpoint_path": depth_checkpoint,
+                "encoder": depth_encoder,
+                "dataset": depth_dataset,
+                "max_depth_m": depth_max_depth,
+                "device": depth_device,
             },
         )
     except ConfigError as exc:
@@ -165,7 +287,7 @@ def _render_output_grid(output_dir: Path, *, metadata_path: Path) -> None:
     if csv_path.exists():
         st.subheader("Tracking Data")
         data = pd.read_csv(csv_path)
-        st.dataframe(data, use_container_width=True)
+        st.dataframe(data, width="stretch")
 
     download_columns = st.columns(3)
     _download(download_columns[0], "CSV", csv_path, "text/csv")
@@ -188,7 +310,7 @@ def _render_video(column, label: str, path: Path) -> None:
         if path.exists():
             preview_path = _preview_gif_path(path)
             if _ensure_gif_preview(path, preview_path):
-                st.image(str(preview_path), use_container_width=True)
+                st.image(str(preview_path), width="stretch")
             else:
                 st.caption("Preview unavailable; download the video to view it.")
             data = path.read_bytes()
@@ -197,7 +319,7 @@ def _render_video(column, label: str, path: Path) -> None:
                 data=data,
                 file_name=path.name,
                 mime=_video_format(path),
-                use_container_width=True,
+                width="stretch",
             )
         else:
             st.caption("Not generated")
@@ -289,10 +411,10 @@ def _download(column, label: str, path: Path, mime_type: str) -> None:
                 data=path.read_bytes(),
                 file_name=path.name,
                 mime=mime_type,
-                use_container_width=True,
+                width="stretch",
             )
         else:
-            st.button(label, disabled=True, use_container_width=True)
+            st.button(label, disabled=True, width="stretch")
 
 
 def _streamlit_progress_callback(progress_bar, status_text):

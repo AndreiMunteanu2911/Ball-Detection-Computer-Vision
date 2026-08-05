@@ -30,6 +30,7 @@ ml = [
     "torch",
     "torchvision",
     "ultralytics",
+    "xformers",
 ]
 reporting = [
     "matplotlib",

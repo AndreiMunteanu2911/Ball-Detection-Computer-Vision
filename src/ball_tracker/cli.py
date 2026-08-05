@@ -26,6 +26,21 @@ def main(argv: list[str] | None = None) -> int:
         overrides["output_dir"] = Path(args.output_dir)
     if args.depth_mode is not None:
         overrides["depth"] = {"mode": args.depth_mode}
+    depth_overrides = overrides.setdefault("depth", {})
+    if args.depth_backend is not None:
+        depth_overrides["backend"] = args.depth_backend
+    if args.depth_checkpoint is not None:
+        depth_overrides["checkpoint_path"] = args.depth_checkpoint
+    if args.depth_encoder is not None:
+        depth_overrides["encoder"] = args.depth_encoder
+    if args.depth_dataset is not None:
+        depth_overrides["dataset"] = args.depth_dataset
+    if args.depth_max_depth is not None:
+        depth_overrides["max_depth_m"] = args.depth_max_depth
+    if args.depth_device is not None:
+        depth_overrides["device"] = args.depth_device
+    if not depth_overrides:
+        overrides.pop("depth", None)
 
     config = load_config(args.config, **overrides)
     progress_reporter = _CliProgressReporter()
@@ -50,6 +65,28 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=[mode.value for mode in DepthMode],
         help="Depth mode override.",
     )
+    parser.add_argument(
+        "--depth-backend",
+        choices=["depth_anything_v2"],
+        help="Metric-depth backend.",
+    )
+    parser.add_argument(
+        "--depth-checkpoint",
+        type=Path,
+        help="Path to a metric-depth checkpoint file.",
+    )
+    parser.add_argument(
+        "--depth-encoder",
+        choices=["vits", "vitb", "vitl"],
+        help="Depth Anything V2 encoder size.",
+    )
+    parser.add_argument(
+        "--depth-dataset",
+        choices=["hypersim", "vkitti"],
+        help="Depth Anything V2 metric checkpoint dataset.",
+    )
+    parser.add_argument("--depth-max-depth", type=float, help="Maximum metric depth in meters.")
+    parser.add_argument("--depth-device", help="Depth device: auto, cpu, cuda, or cuda:0.")
     return parser
 
 

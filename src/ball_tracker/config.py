@@ -43,6 +43,12 @@ class DepthConfig:
     frame_stride: int = 1
     confidence_threshold: float = 0.25
     estimated_horizontal_fov_deg: float = 69.0
+    backend: str = "depth_anything_v2"
+    checkpoint_path: Path | None = None
+    encoder: str = "vits"
+    dataset: str = "hypersim"
+    max_depth_m: float = 20.0
+    device: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -165,6 +171,17 @@ def _build_depth_config(raw: Any) -> DepthConfig:
             minimum=1.0,
             maximum=179.0,
         ),
+        backend=str(values.get("backend", DepthConfig.backend)),
+        checkpoint_path=_optional_path(values.get("checkpoint_path")),
+        encoder=str(values.get("encoder", DepthConfig.encoder)),
+        dataset=str(values.get("dataset", DepthConfig.dataset)),
+        max_depth_m=_validate_range(
+            values.get("max_depth_m", DepthConfig.max_depth_m),
+            "depth.max_depth_m",
+            minimum=0.1,
+            maximum=1000.0,
+        ),
+        device=str(values.get("device", DepthConfig.device)),
     )
 
 
@@ -237,3 +254,9 @@ def _validate_range(value: Any, field_name: str, *, minimum: float, maximum: flo
 
 def _as_path(value: Any) -> Path:
     return value if isinstance(value, Path) else Path(str(value))
+
+
+def _optional_path(value: Any) -> Path | None:
+    if value is None or str(value).strip() == "":
+        return None
+    return _as_path(value)

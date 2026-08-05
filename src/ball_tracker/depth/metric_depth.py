@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
@@ -159,6 +160,8 @@ class DepthAnythingV2MetricBackend:
             )
 
         import torch
+
+        _prefer_depth_anything_metric_package()
         from depth_anything_v2.dpt import DepthAnythingV2
 
         device = _resolve_device(config.device, torch)
@@ -232,3 +235,28 @@ def _resolve_device(requested_device: str, torch_module) -> str:
     if requested_device != "auto":
         return requested_device
     return "cuda" if torch_module.cuda.is_available() else "cpu"
+
+
+def _prefer_depth_anything_metric_package() -> None:
+    """Prefer Depth-Anything-V2/metric_depth over the top-level relative package."""
+
+    spec = find_spec("depth_anything_v2")
+    if spec is None or spec.submodule_search_locations is None:
+        return
+
+    for location in spec.submodule_search_locations:
+        package_root = Path(location).resolve().parent
+        metric_depth_root = package_root / "metric_depth"
+        metric_package = metric_depth_root / "depth_anything_v2" / "dpt.py"
+        if metric_package.exists():
+            metric_path = str(metric_depth_root)
+            if metric_path not in sys.path:
+                sys.path.insert(0, metric_path)
+            _clear_depth_anything_import_cache()
+            return
+
+
+def _clear_depth_anything_import_cache() -> None:
+    for module_name in list(sys.modules):
+        if module_name == "depth_anything_v2" or module_name.startswith("depth_anything_v2."):
+            del sys.modules[module_name]

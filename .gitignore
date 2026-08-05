@@ -8,3 +8,7 @@ outputs/*
 __pycache__/
 *.py[cod]
 *.egg-info/
+third_party/
+models/*.pth
+models/*.pt
+models/*.ckpt

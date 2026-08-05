@@ -84,6 +84,17 @@ Supported contracts:
 - `MetricDepthEstimator`: wrapper for concrete metric-depth backends
 - `DepthAnythingV2MetricBackend`: optional adapter shape for Depth Anything V2 metric checkpoints
 
+Depth Anything V2 metric configuration is passed through:
+
+```txt
+depth.backend = depth_anything_v2
+depth.checkpoint_path = path to .pth metric checkpoint
+depth.encoder = vits | vitb | vitl
+depth.dataset = hypersim | vkitti
+depth.max_depth_m = 20 for hypersim, 80 for vkitti
+depth.device = auto | cpu | cuda | cuda:0
+```
+
 Metric depth is sampled after 2D tracking. The depth model does not control object tracking.
 
 Sampling preference:
@@ -142,4 +153,3 @@ Tables:
 Metadata:
 
 - `run_metadata.json`
-
