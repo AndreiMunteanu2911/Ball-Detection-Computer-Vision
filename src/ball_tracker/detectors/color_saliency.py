@@ -18,7 +18,7 @@ class ColorSaliencyDetectorConfig:
     min_saturation: int = 80
     min_value: int = 40
     min_area_px: float = 20.0
-    max_area_ratio: float = 0.004
+    max_area_ratio: float = 0.01
     preferred_area_ratio: float = 0.0008
     min_confidence: float = 0.2
     morph_kernel_size: int = 3

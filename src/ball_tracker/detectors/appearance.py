@@ -169,6 +169,10 @@ def _candidate_pixels(frame: np.ndarray, candidate: DetectionCandidate) -> np.nd
 
 
 def _hsv_histogram(hsv_pixels: np.ndarray) -> tuple[float, ...]:
+    salient_mask = (hsv_pixels[:, 1] >= 40) & (hsv_pixels[:, 2] >= 30)
+    if int(np.count_nonzero(salient_mask)) >= max(8, int(0.1 * len(hsv_pixels))):
+        hsv_pixels = hsv_pixels[salient_mask]
+
     histogram, _edges = np.histogramdd(
         hsv_pixels[:, :2].astype(float),
         bins=(12, 6),
