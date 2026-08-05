@@ -22,7 +22,11 @@ from ball_tracker.detectors import MotionDetector, rank_candidates
 from ball_tracker.export import export_tracking_csv, export_tracking_xlsx
 from ball_tracker.models import DetectionCandidate, TrackedState
 from ball_tracker.paths import OutputPaths, ensure_output_dir, resolve_output_paths
-from ball_tracker.rendering import TrajectoryOverlay, draw_detection_overlay
+from ball_tracker.rendering import (
+    TrajectoryOverlay,
+    draw_detection_overlay,
+    generate_top_view_video,
+)
 from ball_tracker.tracking import BallTracker
 from ball_tracker.video_io import VideoFrame, VideoMetadata, VideoReader, create_video_writer
 
@@ -45,6 +49,7 @@ class PipelineResult:
     processed_frames: int
     detection_video_written: bool
     trajectory_video_written: bool
+    top_view_video_written: bool
     tracking_csv_written: bool
     tracking_xlsx_written: bool
     depth_failures: int = 0
@@ -123,6 +128,11 @@ class BallTrackingPipeline:
 
         export_tracking_csv(output_paths.csv, states)
         export_tracking_xlsx(output_paths.xlsx, states)
+        top_view_result = generate_top_view_video(
+            output_paths.top_view_video,
+            states,
+            fps=metadata.fps,
+        )
         _write_run_metadata(
             output_paths.metadata,
             result={
@@ -135,9 +145,11 @@ class BallTrackingPipeline:
                 "outputs": {
                     "detection_video": str(output_paths.detection_video),
                     "trajectory_video": str(output_paths.trajectory_video),
+                    "top_view_video": str(output_paths.top_view_video),
                     "tracking_csv": str(output_paths.csv),
                     "tracking_xlsx": str(output_paths.xlsx),
                 },
+                "top_view_mode": top_view_result.mode,
             },
         )
 
@@ -149,6 +161,7 @@ class BallTrackingPipeline:
             processed_frames=processed_frames,
             detection_video_written=output_paths.detection_video.exists(),
             trajectory_video_written=output_paths.trajectory_video.exists(),
+            top_view_video_written=output_paths.top_view_video.exists(),
             tracking_csv_written=output_paths.csv.exists(),
             tracking_xlsx_written=output_paths.xlsx.exists(),
             depth_failures=depth_failures,
