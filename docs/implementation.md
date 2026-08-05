@@ -102,6 +102,8 @@ The pipeline estimates global frame translation with phase correlation. The raw 
 
 Trajectory and relative top-view rendering use stabilized coordinates and skip `lost` states. This reduces fake ball motion caused by a mostly static scene moving because of camera jitter.
 
+Top-view video scale is computed once from the full tracked trajectory before frames are rendered. The map is therefore zoomed out enough from the first frame and does not rescale during playback.
+
 ## Metric Depth
 
 Depth estimation is optional and isolated behind `DepthEstimator`.

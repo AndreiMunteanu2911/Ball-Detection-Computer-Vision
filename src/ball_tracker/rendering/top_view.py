@@ -30,10 +30,23 @@ class TopViewRenderResult:
     path: Path | None = None
 
 
+@dataclass(frozen=True)
+class TopViewRenderContext:
+    """Precomputed full-video bounds used to keep top-view scale fixed."""
+
+    metric_max_abs_x: float | None = None
+    metric_max_z: float | None = None
+    relative_min_x: float | None = None
+    relative_min_y: float | None = None
+    relative_x_range: float | None = None
+    relative_y_range: float | None = None
+
+
 def render_top_view_frame(
     states: list[TrackedState],
     *,
     config: TopViewRenderConfig | None = None,
+    context: TopViewRenderContext | None = None,
 ) -> tuple[np.ndarray, str]:
     """Render a top-view frame for the supplied trajectory history."""
 
@@ -44,11 +57,11 @@ def render_top_view_frame(
 
     if metric_points:
         mode = "estimated_metric"
-        _draw_metric_map(canvas, metric_points, render_config)
+        _draw_metric_map(canvas, metric_points, render_config, context=context)
         _draw_label(canvas, "estimated top-view map (meters)", (18, 34))
     else:
         mode = "relative_image_space"
-        relative_points = _relative_points(states)
+        relative_points = _relative_points(states, context=context)
         _draw_relative_map(canvas, relative_points, render_config)
         _draw_label(canvas, "relative image-space map", (18, 34))
 
@@ -73,6 +86,7 @@ def generate_top_view_video(
         frame_size=render_config.frame_size,
     )
     mode = "relative_image_space"
+    context = _top_view_context(states)
     try:
         if not states:
             frame, mode = render_top_view_frame([], config=render_config)
@@ -80,7 +94,11 @@ def generate_top_view_video(
             return TopViewRenderResult(mode=mode, frame_count=1, path=output_path)
 
         for index in range(len(states)):
-            frame, mode = render_top_view_frame(states[: index + 1], config=render_config)
+            frame, mode = render_top_view_frame(
+                states[: index + 1],
+                config=render_config,
+                context=context,
+            )
             writer.write(frame)
     finally:
         writer.release()
@@ -92,6 +110,8 @@ def _draw_metric_map(
     canvas: np.ndarray,
     points: list[tuple[float, float, float]],
     config: TopViewRenderConfig,
+    *,
+    context: TopViewRenderContext | None,
 ) -> None:
     width = canvas.shape[1]
     height = canvas.shape[0]
@@ -99,10 +119,13 @@ def _draw_metric_map(
     cv2.circle(canvas, origin, 8, (30, 30, 30), -1, cv2.LINE_AA)
     _draw_label(canvas, "camera", (origin[0] + 12, origin[1] - 8))
 
-    xs = [x for x, _z, _confidence in points] + [0.0]
-    zs = [z for _x, z, _confidence in points] + [0.0]
-    max_abs_x = max(1.0, max(abs(value) for value in xs))
-    max_z = max(1.0, max(zs))
+    max_abs_x = context.metric_max_abs_x if context is not None else None
+    max_z = context.metric_max_z if context is not None else None
+    if max_abs_x is None or max_z is None:
+        xs = [x for x, _z, _confidence in points] + [0.0]
+        zs = [z for _x, z, _confidence in points] + [0.0]
+        max_abs_x = max(1.0, max(abs(value) for value in xs))
+        max_z = max(1.0, max(zs))
     usable_width = width - 2 * config.margin_px
     usable_height = height - 2 * config.margin_px
     scale = min(usable_width / (2.0 * max_abs_x), usable_height / max_z)
@@ -177,7 +200,11 @@ def _metric_points(states: list[TrackedState]) -> list[tuple[float, float, float
     ]
 
 
-def _relative_points(states: list[TrackedState]) -> list[tuple[float, float, float]]:
+def _relative_points(
+    states: list[TrackedState],
+    *,
+    context: TopViewRenderContext | None,
+) -> list[tuple[float, float, float]]:
     if not states:
         return []
 
@@ -185,12 +212,24 @@ def _relative_points(states: list[TrackedState]) -> list[tuple[float, float, flo
     if not drawable_states:
         return []
 
-    x_values = [state.stabilized_center.x for state in drawable_states]
-    y_values = [state.stabilized_center.y for state in drawable_states]
-    min_x = min(x_values)
-    min_y = min(y_values)
-    x_range = max(1.0, max(x_values) - min_x)
-    y_range = max(1.0, max(y_values) - min_y)
+    if (
+        context is not None
+        and context.relative_min_x is not None
+        and context.relative_min_y is not None
+        and context.relative_x_range is not None
+        and context.relative_y_range is not None
+    ):
+        min_x = context.relative_min_x
+        min_y = context.relative_min_y
+        x_range = context.relative_x_range
+        y_range = context.relative_y_range
+    else:
+        x_values = [state.stabilized_center.x for state in drawable_states]
+        y_values = [state.stabilized_center.y for state in drawable_states]
+        min_x = min(x_values)
+        min_y = min(y_values)
+        x_range = max(1.0, max(x_values) - min_x)
+        y_range = max(1.0, max(y_values) - min_y)
     return [
         (
             max(0.0, min(1.0, (state.stabilized_center.x - min_x) / x_range)),
@@ -199,6 +238,38 @@ def _relative_points(states: list[TrackedState]) -> list[tuple[float, float, flo
         )
         for state in drawable_states
     ]
+
+
+def _top_view_context(states: list[TrackedState]) -> TopViewRenderContext:
+    metric_points = _metric_points(states)
+    drawable_states = [state for state in states if state.status != TrackingStatus.LOST]
+
+    metric_max_abs_x = None
+    metric_max_z = None
+    if metric_points:
+        xs = [x for x, _z, _confidence in metric_points] + [0.0]
+        zs = [z for _x, z, _confidence in metric_points] + [0.0]
+        metric_max_abs_x = max(1.0, max(abs(value) for value in xs))
+        metric_max_z = max(1.0, max(zs))
+
+    if not drawable_states:
+        return TopViewRenderContext(
+            metric_max_abs_x=metric_max_abs_x,
+            metric_max_z=metric_max_z,
+        )
+
+    x_values = [state.stabilized_center.x for state in drawable_states]
+    y_values = [state.stabilized_center.y for state in drawable_states]
+    min_x = min(x_values)
+    min_y = min(y_values)
+    return TopViewRenderContext(
+        metric_max_abs_x=metric_max_abs_x,
+        metric_max_z=metric_max_z,
+        relative_min_x=min_x,
+        relative_min_y=min_y,
+        relative_x_range=max(1.0, max(x_values) - min_x),
+        relative_y_range=max(1.0, max(y_values) - min_y),
+    )
 
 
 def _draw_label(canvas: np.ndarray, text: str, origin: tuple[int, int]) -> None:

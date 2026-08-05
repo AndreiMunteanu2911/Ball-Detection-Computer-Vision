@@ -8,6 +8,8 @@ from ball_tracker.models import (
     TrackingStatus,
 )
 from ball_tracker.rendering.top_view import (
+    _relative_points,
+    _top_view_context,
     TopViewRenderConfig,
     generate_top_view_video,
     render_top_view_frame,
@@ -71,6 +73,20 @@ def test_no_metric_data_renders_relative_map_with_clear_mode():
     assert np.count_nonzero(frame != 245) > 0
 
 
+def test_relative_top_view_uses_full_trajectory_bounds_from_the_start():
+    states = [
+        _state(Point2D(10, 20), metric=None, frame_index=0),
+        _state(Point2D(11, 20), metric=None, frame_index=1),
+        _state(Point2D(110, 20), metric=None, frame_index=2),
+    ]
+
+    dynamic_early_points = _relative_points(states[:2], context=None)
+    fixed_early_points = _relative_points(states[:2], context=_top_view_context(states))
+
+    assert dynamic_early_points[1][0] == 1.0
+    assert fixed_early_points[1][0] < 0.05
+
+
 def test_top_view_video_is_written_for_metric_trajectory(tmp_path):
     output_path = tmp_path / "top_view.avi"
     states = [
@@ -123,4 +139,3 @@ def _metric(
         confidence=confidence,
         validation_status="temporally_consistent",
     )
-
