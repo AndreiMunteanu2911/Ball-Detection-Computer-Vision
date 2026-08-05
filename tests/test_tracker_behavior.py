@@ -75,6 +75,37 @@ def test_long_occlusion_marks_track_lost_instead_of_inventing_confident_detectio
     assert lost.confidence == 0.0
 
 
+def test_tracker_reinitializes_after_long_occlusion_when_confident_candidate_returns():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=1, reinitialize_confidence=0.6))
+
+    tracker.update(
+        frame_index=0,
+        timestamp_s=0.0,
+        candidates=[_candidate(frame_index=0, timestamp_s=0.0, center=Point2D(10, 10))],
+    )
+    tracker.update(frame_index=1, timestamp_s=0.1, candidates=[])
+    lost = tracker.update(frame_index=2, timestamp_s=0.2, candidates=[])
+    recovered = tracker.update(
+        frame_index=3,
+        timestamp_s=0.3,
+        candidates=[
+            _candidate(
+                frame_index=3,
+                timestamp_s=0.3,
+                center=Point2D(200, 80),
+                confidence=0.9,
+            )
+        ],
+    )
+
+    assert lost is not None
+    assert lost.status == TrackingStatus.LOST
+    assert recovered is not None
+    assert recovered.status == TrackingStatus.DETECTED
+    assert recovered.center.x == 200
+    assert recovered.center.y == 80
+
+
 def test_association_prefers_near_prediction_over_far_high_confidence_candidate():
     near = _candidate(center=Point2D(105, 100), confidence=0.6)
     far = _candidate(center=Point2D(180, 100), confidence=0.95)
@@ -124,4 +155,3 @@ def _candidate(
             "motion_score": 0.9,
         },
     )
-

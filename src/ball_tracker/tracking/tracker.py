@@ -21,6 +21,7 @@ class BallTrackerConfig:
 
     max_missing_frames: int = 8
     predicted_confidence_decay: float = 0.75
+    reinitialize_confidence: float = 0.55
     association: CandidateAssociationConfig = CandidateAssociationConfig()
 
 
@@ -81,6 +82,11 @@ class BallTracker:
 
         self._missing_frames += 1
         self._last_timestamp_s = timestamp_s
+        if self._missing_frames > self.config.max_missing_frames:
+            reinitialized = self._reinitialize_if_confident(candidates)
+            if reinitialized is not None:
+                return reinitialized
+
         if self._missing_frames <= self.config.max_missing_frames:
             confidence = self._predicted_confidence()
             self._last_confidence = confidence
@@ -118,6 +124,20 @@ class BallTracker:
             status=TrackingStatus.LOST,
             source="kalman",
         )
+
+    def _reinitialize_if_confident(
+        self,
+        candidates: list[DetectionCandidate],
+    ) -> TrackedState | None:
+        if not candidates:
+            return None
+
+        selected = max(candidates, key=lambda candidate: candidate.confidence)
+        if selected.confidence < self.config.reinitialize_confidence:
+            return None
+
+        self.kalman.reset()
+        return self._initialize_from_candidates([selected])
 
     def reset(self) -> None:
         """Reset tracker state."""
@@ -203,4 +223,3 @@ def _bbox_around(
         width=width,
         height=height,
     )
-

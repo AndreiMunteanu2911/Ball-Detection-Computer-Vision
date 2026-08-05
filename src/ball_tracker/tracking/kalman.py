@@ -58,6 +58,12 @@ class ConstantVelocityKalmanFilter:
         self._covariance = np.eye(4, dtype=np.float64) * self.initial_uncertainty
         return self.state
 
+    def reset(self) -> None:
+        """Clear filter state so tracking can restart from a new detection."""
+
+        self._state = None
+        self._covariance = None
+
     def predict(self, dt_s: float) -> KalmanState:
         """Advance the filter without a measurement."""
 
@@ -114,4 +120,3 @@ def _transition_matrix(dt_s: float) -> np.ndarray:
         ],
         dtype=np.float64,
     )
-

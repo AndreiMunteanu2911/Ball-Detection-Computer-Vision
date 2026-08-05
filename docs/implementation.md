@@ -28,7 +28,14 @@ RGB video
 
 ## 2D Detection
 
-The first detector is non-ML and generic:
+The default detector stack is non-ML and generic:
+
+- `ColorSaliencyDetector`: finds small compact high-saturation objects without requiring a fixed hue.
+- `MotionDetector`: finds compact moving objects using frame differencing.
+
+The color-saliency detector exists because the challenge video contains a small saturated ball on a mostly gray floor while the person creates much larger motion. It does not hardcode red; blue, green, or other saturated balls can also be candidates.
+
+The motion detector:
 
 - convert frames to grayscale
 - compare adjacent frames
@@ -42,7 +49,7 @@ The first detector is non-ML and generic:
   - fill ratio
   - motion density
 
-Color is only supported as optional appearance metadata. It is not a required detection rule.
+Color remains a soft cue. It is not used to estimate metric depth, and it is not a physical ball assumption.
 
 ## Candidate Fusion
 

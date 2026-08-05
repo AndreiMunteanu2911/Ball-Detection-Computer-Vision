@@ -227,8 +227,8 @@ def _area_score(*, area: float, frame_area: float) -> float:
     if area_ratio <= 0:
         return 0.0
 
-    # Small moving balls are expected, but tiny specks should not dominate.
-    preferred_ratio = 0.01
+    # Small moving balls should beat larger body-sized motion.
+    preferred_ratio = 0.0008
     return _clamp01(min(area_ratio / preferred_ratio, preferred_ratio / area_ratio))
 
 
@@ -247,4 +247,3 @@ def _motion_density_score(
 
 def _clamp01(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
-

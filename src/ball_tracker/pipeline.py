@@ -19,7 +19,7 @@ from ball_tracker.depth import (
     sample_depth_for_state,
 )
 from ball_tracker.depth.metric_depth import MetricDepthError, MetricDepthUnavailableError
-from ball_tracker.detectors import MotionDetector, rank_candidates
+from ball_tracker.detectors import ColorSaliencyDetector, MotionDetector, rank_candidates
 from ball_tracker.export import export_tracking_csv, export_tracking_xlsx
 from ball_tracker.models import DetectionCandidate, TrackedState
 from ball_tracker.paths import OutputPaths, ensure_output_dir, resolve_output_paths
@@ -83,7 +83,10 @@ class BallTrackingPipeline:
         progress_callback: ProgressCallback | None = None,
     ) -> None:
         self.config = config
-        self.detectors = detectors if detectors is not None else [MotionDetector()]
+        self.detectors = detectors if detectors is not None else [
+            ColorSaliencyDetector(),
+            MotionDetector(),
+        ]
         self.tracker = tracker or BallTracker()
         self.depth_estimator = depth_estimator or _depth_estimator_from_config(config)
         self.validator = validator or SceneContextValidator()
