@@ -32,10 +32,12 @@ reporting = [
     "matplotlib",
 ]
 
+[project.scripts]
+ball-tracker = "ball_tracker.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-
