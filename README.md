@@ -39,6 +39,12 @@ After editable install, the console script is also available:
 ball-tracker --input rgb.avi --output-dir outputs --depth-mode none
 ```
 
+Run the Streamlit UI:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app\streamlit_app.py
+```
+
 Default output files:
 
 ```txt
