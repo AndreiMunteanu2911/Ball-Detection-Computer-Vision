@@ -77,6 +77,7 @@ Metric fields are empty when depth is unavailable.
 
 - [Implementation](docs/implementation.md)
 - [Assumptions and limitations](docs/assumptions.md)
+- [Output manifest](docs/output_manifest.md)
 
 ## Tests
 
@@ -85,4 +86,3 @@ Automated tests are behavior-focused and use synthetic videos, fake detectors, a
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 ```
-
