@@ -28,13 +28,16 @@ class TrajectoryOverlay:
     def draw(self, frame: np.ndarray, state: TrackedState | None) -> np.ndarray:
         """Draw historical trajectory and current detection state."""
 
+        display_offset = Point2D(0.0, 0.0)
         if state is not None:
-            self.points.append((state.center, state.status))
+            display_offset = state.camera_offset_px
+            if state.status != TrackingStatus.LOST:
+                self.points.append((state.stabilized_center, state.status))
             if len(self.points) > self.max_points:
                 self.points = self.points[-self.max_points :]
 
         rendered = frame.copy()
-        _draw_path(rendered, self.points)
+        _draw_path(rendered, self.points, display_offset=display_offset)
         return draw_detection_overlay(rendered, state)
 
 
@@ -47,17 +50,26 @@ def draw_trajectory_overlay(
     """Draw a complete trajectory history onto one frame."""
 
     rendered = frame.copy()
-    points = [(state.center, state.status) for state in states]
-    _draw_path(rendered, points)
     state_to_draw = (
         current_state if current_state is not None else (states[-1] if states else None)
     )
+    display_offset = (
+        state_to_draw.camera_offset_px if state_to_draw is not None else Point2D(0.0, 0.0)
+    )
+    points = [
+        (state.stabilized_center, state.status)
+        for state in states
+        if state.status != TrackingStatus.LOST
+    ]
+    _draw_path(rendered, points, display_offset=display_offset)
     return draw_detection_overlay(rendered, state_to_draw)
 
 
 def _draw_path(
     frame: np.ndarray,
     points: list[tuple[Point2D, TrackingStatus]],
+    *,
+    display_offset: Point2D,
 ) -> None:
     if len(points) < 2:
         return
@@ -65,6 +77,14 @@ def _draw_path(
     for index in range(1, len(points)):
         previous, _previous_status = points[index - 1]
         current, status = points[index]
+        previous = Point2D(
+            previous.x + display_offset.x,
+            previous.y + display_offset.y,
+        )
+        current = Point2D(
+            current.x + display_offset.x,
+            current.y + display_offset.y,
+        )
         color = _PATH_COLORS[status]
         thickness = 2 if status == TrackingStatus.DETECTED else 1
         cv2.line(

@@ -9,6 +9,7 @@ The project tracks a generic ball without assuming a standard football appearanc
 - Generic moving-ball candidate detection using color saliency, circle/blob shape, motion, compactness, circularity, and temporal continuity.
 - Temporal appearance consistency using an HSV histogram of the tracked object, without assuming a fixed ball color.
 - Kalman-based tracking through noisy detections and short missed-detection gaps.
+- Camera-motion compensation for trajectory/top-view outputs when the camera jitters.
 - Detection overlay video with distinct detected, predicted, and lost states.
 - Trajectory overlay video showing the path over time.
 - CSV and XLSX exports with pixel coordinates, status, confidence, and optional metric estimates.
@@ -130,7 +131,10 @@ Use `hypersim` with `max_depth=20` for indoor-style scenes and `vkitti` with `ma
 Tracking exports include:
 
 ```txt
-frame, time_s, x_px, y_px, radius_px,
+frame, time_s, x_px, y_px,
+stabilized_x_px, stabilized_y_px,
+camera_offset_x_px, camera_offset_y_px,
+radius_px,
 bbox_x, bbox_y, bbox_w, bbox_h,
 tracking_status, tracking_confidence,
 estimated_x_m, estimated_y_m, estimated_z_m, estimated_distance_m,

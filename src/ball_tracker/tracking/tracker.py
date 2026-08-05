@@ -22,7 +22,8 @@ class BallTrackerConfig:
 
     max_missing_frames: int = 8
     predicted_confidence_decay: float = 0.75
-    reinitialize_confidence: float = 0.55
+    reinitialize_confidence: float = 0.75
+    min_reinitialize_appearance_score: float = 0.20
     association: CandidateAssociationConfig = CandidateAssociationConfig()
 
 
@@ -140,8 +141,15 @@ class BallTracker:
         if not candidates:
             return None
 
-        selected = max(candidates, key=lambda candidate: candidate.confidence)
+        selected = max(candidates, key=self._reinitialize_score)
         if selected.confidence < self.config.reinitialize_confidence:
+            return None
+        appearance_score = selected.attributes.get("appearance_consistency_score")
+        if (
+            self._last_appearance_histogram is not None
+            and appearance_score is not None
+            and appearance_score < self.config.min_reinitialize_appearance_score
+        ):
             return None
 
         self.kalman.reset()
@@ -192,6 +200,19 @@ class BallTracker:
         histogram = selected.attributes.get("appearance_hsv_histogram")
         if histogram:
             self._last_appearance_histogram = tuple(float(value) for value in histogram)
+
+    def _reinitialize_score(self, candidate: DetectionCandidate) -> float:
+        appearance_score = candidate.attributes.get("appearance_consistency_score")
+        radius_score = candidate.attributes.get("radius_stability_score")
+        score = candidate.confidence * 0.60
+        total_weight = 0.60
+        if appearance_score is not None:
+            score += float(appearance_score) * 0.30
+            total_weight += 0.30
+        if radius_score is not None:
+            score += float(radius_score) * 0.10
+            total_weight += 0.10
+        return score / total_weight
 
 
 def _state_from_kalman(

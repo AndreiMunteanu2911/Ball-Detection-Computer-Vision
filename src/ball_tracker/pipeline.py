@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
+from ball_tracker.camera_motion import CameraMotionEstimator
 from ball_tracker.config import AppConfig, DepthMode
 from ball_tracker.context import SceneContextValidator
 from ball_tracker.depth import (
@@ -89,6 +90,7 @@ class BallTrackingPipeline:
         depth_estimator: DepthEstimator | None = None,
         validator: SceneContextValidator | None = None,
         progress_callback: ProgressCallback | None = None,
+        camera_motion_estimator: CameraMotionEstimator | None = None,
     ) -> None:
         self.config = config
         self.detectors = detectors if detectors is not None else [
@@ -100,6 +102,7 @@ class BallTrackingPipeline:
         self.depth_estimator = depth_estimator or _depth_estimator_from_config(config)
         self.validator = validator or SceneContextValidator()
         self.progress_callback = progress_callback
+        self.camera_motion_estimator = camera_motion_estimator or CameraMotionEstimator()
 
     def run(self) -> PipelineResult:
         """Execute the pipeline on the configured input video."""
@@ -146,6 +149,7 @@ class BallTrackingPipeline:
                 processed_frames = 0
                 for frame in reader.frames():
                     processed_frames += 1
+                    camera_offset = self.camera_motion_estimator.update(frame.image)
                     self._emit_progress(
                         "processing_frames",
                         f"Processing frame {processed_frames}",
@@ -159,6 +163,7 @@ class BallTrackingPipeline:
                         candidates=candidates,
                     )
                     if state is not None:
+                        state = replace(state, camera_offset_px=camera_offset)
                         state, failed_depth = self._attach_metric_estimate(
                             frame=frame,
                             state=state,
@@ -286,7 +291,7 @@ class BallTrackingPipeline:
             return replace(state, metric=validation.metric), False
 
         metric = project_pixel_to_camera(
-            state.center,
+            state.stabilized_center,
             depth_m=depth_sample.depth_m,
             intrinsics=intrinsics,
             confidence=depth_sample.confidence,
@@ -304,6 +309,7 @@ def run_pipeline(
     depth_estimator: DepthEstimator | None = None,
     validator: SceneContextValidator | None = None,
     progress_callback: ProgressCallback | None = None,
+    camera_motion_estimator: CameraMotionEstimator | None = None,
 ) -> PipelineResult:
     """Convenience wrapper for one pipeline run."""
 
@@ -314,6 +320,7 @@ def run_pipeline(
         depth_estimator=depth_estimator,
         validator=validator,
         progress_callback=progress_callback,
+        camera_motion_estimator=camera_motion_estimator,
     ).run()
 
 

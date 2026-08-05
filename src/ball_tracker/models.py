@@ -142,6 +142,7 @@ class TrackedState:
     radius_px: float | None = None
     metric: MetricEstimate | None = None
     source: str = "tracker"
+    camera_offset_px: Point2D = field(default_factory=lambda: Point2D(0.0, 0.0))
 
     def __post_init__(self) -> None:
         _validate_probability(self.confidence, "confidence")
@@ -157,6 +158,15 @@ class TrackedState:
         """Return the explicit radius or derive it from the bounding box."""
 
         return self.radius_px if self.radius_px is not None else self.bbox.radius_estimate
+
+    @property
+    def stabilized_center(self) -> Point2D:
+        """Return the center compensated for estimated camera translation."""
+
+        return Point2D(
+            self.center.x - self.camera_offset_px.x,
+            self.center.y - self.camera_offset_px.y,
+        )
 
     @classmethod
     def from_detection(
@@ -188,6 +198,10 @@ class TrackedState:
             "time_s": self.timestamp_s,
             "x_px": self.center.x,
             "y_px": self.center.y,
+            "stabilized_x_px": self.stabilized_center.x,
+            "stabilized_y_px": self.stabilized_center.y,
+            "camera_offset_x_px": self.camera_offset_px.x,
+            "camera_offset_y_px": self.camera_offset_px.y,
             "radius_px": self.resolved_radius_px,
             "bbox_x": self.bbox.x,
             "bbox_y": self.bbox.y,
@@ -231,4 +245,3 @@ def _validate_probability(value: float, field_name: str) -> float:
         raise ModelError(f"{field_name} must be between 0.0 and 1.0.")
 
     return parsed
-

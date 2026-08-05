@@ -106,6 +106,190 @@ def test_tracker_reinitializes_after_long_occlusion_when_confident_candidate_ret
     assert recovered.center.y == 80
 
 
+def test_tracker_does_not_accept_appearance_mismatched_background_as_detection():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=2))
+
+    tracker.update(
+        frame_index=0,
+        timestamp_s=0.0,
+        candidates=[
+            _candidate(
+                frame_index=0,
+                timestamp_s=0.0,
+                center=Point2D(10, 10),
+                attributes={"appearance_hsv_histogram": (1.0, 0.0)},
+            )
+        ],
+    )
+    state = tracker.update(
+        frame_index=1,
+        timestamp_s=0.1,
+        candidates=[
+            _candidate(
+                frame_index=1,
+                timestamp_s=0.1,
+                center=Point2D(12, 10),
+                confidence=0.95,
+                attributes={"appearance_hsv_histogram": (0.0, 1.0)},
+            )
+        ],
+    )
+
+    assert state is not None
+    assert state.status == TrackingStatus.PREDICTED
+
+
+def test_tracker_does_not_replace_established_ball_with_tiny_nearby_candidate():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=2))
+
+    tracker.update(
+        frame_index=0,
+        timestamp_s=0.0,
+        candidates=[
+            _candidate(
+                frame_index=0,
+                timestamp_s=0.0,
+                center=Point2D(100, 100),
+                radius_px=16,
+                attributes={"appearance_hsv_histogram": (1.0, 0.0)},
+            )
+        ],
+    )
+    state = tracker.update(
+        frame_index=1,
+        timestamp_s=0.1,
+        candidates=[
+            _candidate(
+                frame_index=1,
+                timestamp_s=0.1,
+                center=Point2D(98, 101),
+                radius_px=4,
+                confidence=0.9,
+                attributes={"appearance_hsv_histogram": (0.0, 1.0)},
+            )
+        ],
+    )
+
+    assert state is not None
+    assert state.status == TrackingStatus.PREDICTED
+
+
+def test_tracker_does_not_correct_established_track_with_low_confidence_candidate():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=2))
+
+    tracker.update(
+        frame_index=0,
+        timestamp_s=0.0,
+        candidates=[
+            _candidate(
+                frame_index=0,
+                timestamp_s=0.0,
+                center=Point2D(100, 100),
+                confidence=0.85,
+                radius_px=16,
+                attributes={"appearance_hsv_histogram": (1.0, 0.0)},
+            )
+        ],
+    )
+    state = tracker.update(
+        frame_index=1,
+        timestamp_s=0.1,
+        candidates=[
+            _candidate(
+                frame_index=1,
+                timestamp_s=0.1,
+                center=Point2D(102, 101),
+                confidence=0.30,
+                radius_px=16,
+                attributes={"appearance_hsv_histogram": (1.0, 0.0)},
+            )
+        ],
+    )
+
+    assert state is not None
+    assert state.status == TrackingStatus.PREDICTED
+
+
+def test_tracker_reinitializes_to_returning_ball_after_offscreen_gap():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=1, reinitialize_confidence=0.6))
+
+    tracker.update(
+        frame_index=0,
+        timestamp_s=0.0,
+        candidates=[
+            _candidate(
+                frame_index=0,
+                timestamp_s=0.0,
+                center=Point2D(10, 10),
+                attributes={"appearance_hsv_histogram": (1.0, 0.0)},
+            )
+        ],
+    )
+    tracker.update(frame_index=1, timestamp_s=0.1, candidates=[])
+    tracker.update(frame_index=2, timestamp_s=0.2, candidates=[])
+    recovered = tracker.update(
+        frame_index=3,
+        timestamp_s=0.3,
+        candidates=[
+            _candidate(
+                frame_index=3,
+                timestamp_s=0.3,
+                center=Point2D(200, 80),
+                confidence=0.85,
+                attributes={"appearance_hsv_histogram": (1.0, 0.0)},
+            ),
+            _candidate(
+                frame_index=3,
+                timestamp_s=0.3,
+                center=Point2D(120, 70),
+                confidence=0.95,
+                attributes={"appearance_hsv_histogram": (0.0, 1.0)},
+            ),
+        ],
+    )
+
+    assert recovered is not None
+    assert recovered.status == TrackingStatus.DETECTED
+    assert recovered.center.x == 200
+
+
+def test_default_tracker_does_not_reinitialize_on_mediocre_background_candidate():
+    tracker = BallTracker(BallTrackerConfig(max_missing_frames=1))
+
+    tracker.update(
+        frame_index=0,
+        timestamp_s=0.0,
+        candidates=[
+            _candidate(
+                frame_index=0,
+                timestamp_s=0.0,
+                center=Point2D(10, 10),
+                confidence=0.85,
+                radius_px=16,
+                attributes={"appearance_hsv_histogram": (1.0, 0.0)},
+            )
+        ],
+    )
+    tracker.update(frame_index=1, timestamp_s=0.1, candidates=[])
+    tracker.update(frame_index=2, timestamp_s=0.2, candidates=[])
+    state = tracker.update(
+        frame_index=3,
+        timestamp_s=0.3,
+        candidates=[
+            _candidate(
+                frame_index=3,
+                timestamp_s=0.3,
+                center=Point2D(120, 70),
+                confidence=0.60,
+                attributes={"appearance_hsv_histogram": (0.0, 1.0)},
+            )
+        ],
+    )
+
+    assert state is not None
+    assert state.status == TrackingStatus.LOST
+
+
 def test_association_prefers_near_prediction_over_far_high_confidence_candidate():
     near = _candidate(center=Point2D(105, 100), confidence=0.6)
     far = _candidate(center=Point2D(180, 100), confidence=0.95)
@@ -156,6 +340,7 @@ def _candidate(
     timestamp_s: float = 0.1,
     center: Point2D,
     confidence: float = 0.8,
+    radius_px: float = 5,
     attributes: dict | None = None,
 ) -> DetectionCandidate:
     base_attributes = {
@@ -169,13 +354,13 @@ def _candidate(
         frame_index=frame_index,
         timestamp_s=timestamp_s,
         bbox=BoundingBox(
-            x=center.x - 5,
-            y=center.y - 5,
-            width=10,
-            height=10,
+            x=center.x - radius_px,
+            y=center.y - radius_px,
+            width=radius_px * 2,
+            height=radius_px * 2,
         ),
         center=center,
-        radius_px=5,
+        radius_px=radius_px,
         confidence=confidence,
         source="test",
         attributes=base_attributes,

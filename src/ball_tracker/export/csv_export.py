@@ -14,6 +14,10 @@ TRACKING_COLUMNS = [
     "time_s",
     "x_px",
     "y_px",
+    "stabilized_x_px",
+    "stabilized_y_px",
+    "camera_offset_x_px",
+    "camera_offset_y_px",
     "radius_px",
     "bbox_x",
     "bbox_y",
@@ -45,4 +49,3 @@ def export_tracking_csv(path: str | Path, states: Iterable[TrackedState]) -> Non
 
 def _ordered_row(row: dict) -> dict:
     return {column: row.get(column) for column in TRACKING_COLUMNS}
-

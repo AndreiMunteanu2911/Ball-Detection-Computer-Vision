@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ball_tracker.models import TrackedState
+from ball_tracker.models import TrackedState, TrackingStatus
 from ball_tracker.video_io import create_video_writer
 
 
@@ -173,7 +173,7 @@ def _metric_points(states: list[TrackedState]) -> list[tuple[float, float, float
     return [
         (state.metric.x_m, state.metric.z_m, state.metric.confidence)
         for state in states
-        if state.metric is not None
+        if state.metric is not None and state.status != TrackingStatus.LOST
     ]
 
 
@@ -181,15 +181,23 @@ def _relative_points(states: list[TrackedState]) -> list[tuple[float, float, flo
     if not states:
         return []
 
-    max_x = max(1.0, max(state.center.x for state in states))
-    max_y = max(1.0, max(state.center.y for state in states))
+    drawable_states = [state for state in states if state.status != TrackingStatus.LOST]
+    if not drawable_states:
+        return []
+
+    x_values = [state.stabilized_center.x for state in drawable_states]
+    y_values = [state.stabilized_center.y for state in drawable_states]
+    min_x = min(x_values)
+    min_y = min(y_values)
+    x_range = max(1.0, max(x_values) - min_x)
+    y_range = max(1.0, max(y_values) - min_y)
     return [
         (
-            max(0.0, min(1.0, state.center.x / max_x)),
-            max(0.0, min(1.0, state.center.y / max_y)),
+            max(0.0, min(1.0, (state.stabilized_center.x - min_x) / x_range)),
+            max(0.0, min(1.0, (state.stabilized_center.y - min_y) / y_range)),
             state.confidence,
         )
-        for state in states
+        for state in drawable_states
     ]
 
 
@@ -204,4 +212,3 @@ def _draw_label(canvas: np.ndarray, text: str, origin: tuple[int, int]) -> None:
         1,
         cv2.LINE_AA,
     )
-

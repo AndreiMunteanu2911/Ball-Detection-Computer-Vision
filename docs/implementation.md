@@ -22,6 +22,7 @@ RGB video
 -> optional metric depth estimation
 -> robust depth sampling
 -> pixel/depth projection to camera coordinates
+-> camera-motion compensation for trajectory-style outputs
 -> temporal and scene-context confidence validation
 -> videos, CSV, XLSX, metadata
 ```
@@ -92,6 +93,14 @@ After the first detected object, the tracker also stores a small HSV histogram f
 - appearance histogram similarity relative to the current track
 
 This is not a fixed-color rule. A red, blue, multicolor, or patterned ball can be tracked as long as its appearance is reasonably stable across adjacent visible frames.
+
+When the tracker already has an appearance reference, candidates with a very different appearance are not allowed to reset the missing-frame counter just because they are near the Kalman prediction. This prevents a random background point from becoming the ball during an off-screen interval. If the ball leaves the frame and later returns, reinitialization ranks candidates by confidence, appearance consistency, and radius stability.
+
+## Camera Motion Compensation
+
+The pipeline estimates global frame translation with phase correlation. The raw `x_px` and `y_px` coordinates still describe where the ball appears in the current image, while `stabilized_x_px` and `stabilized_y_px` subtract the accumulated camera offset.
+
+Trajectory and relative top-view rendering use stabilized coordinates and skip `lost` states. This reduces fake ball motion caused by a mostly static scene moving because of camera jitter.
 
 ## Metric Depth
 

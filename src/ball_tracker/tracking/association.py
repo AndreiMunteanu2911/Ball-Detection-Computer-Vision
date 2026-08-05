@@ -17,6 +17,10 @@ class CandidateAssociationConfig:
     confidence_weight: float = 0.25
     size_weight: float = 0.15
     appearance_weight: float = 0.15
+    min_score: float = 0.42
+    min_candidate_confidence_when_known: float = 0.45
+    min_appearance_score_when_known: float = 0.15
+    min_radius_stability_when_known: float = 0.35
 
 
 def select_best_candidate(
@@ -41,7 +45,11 @@ def select_best_candidate(
         )
         for candidate in candidates
     ]
-    valid = [(score, candidate) for score, candidate in scored if score > 0.0]
+    valid = [
+        (score, candidate)
+        for score, candidate in scored
+        if score >= association_config.min_score
+    ]
     if not valid:
         return None
 
@@ -55,6 +63,9 @@ def _association_score(
     predicted_radius_px: float | None,
     config: CandidateAssociationConfig,
 ) -> float:
+    if candidate.confidence < config.min_candidate_confidence_when_known:
+        return 0.0
+
     distance = hypot(
         candidate.resolved_center.x - predicted_center.x,
         candidate.resolved_center.y - predicted_center.y,
@@ -66,7 +77,14 @@ def _association_score(
     size_score = candidate.attributes.get("radius_stability_score")
     if size_score is None:
         size_score = _size_consistency_score(candidate, predicted_radius_px)
+    elif size_score < config.min_radius_stability_when_known:
+        return 0.0
     appearance_score = candidate.attributes.get("appearance_consistency_score")
+    if (
+        appearance_score is not None
+        and appearance_score < config.min_appearance_score_when_known
+    ):
+        return 0.0
 
     score = (
         distance_score * config.distance_weight
