@@ -1,0 +1,10 @@
+opencv-python
+numpy
+scipy
+pandas
+openpyxl
+pytest
+pytest-cov
+tqdm
+pyyaml
+
