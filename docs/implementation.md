@@ -98,7 +98,7 @@ When the tracker already has an appearance reference, candidates with a very dif
 
 ## Camera Motion Compensation
 
-The pipeline estimates global frame translation with phase correlation. The raw `x_px` and `y_px` coordinates still describe where the ball appears in the current image, while `stabilized_x_px` and `stabilized_y_px` subtract the accumulated camera offset.
+The pipeline estimates global frame-to-frame camera motion with background feature tracking and a RANSAC affine transform. If affine estimation is unreliable, it falls back to phase-correlation translation. The raw `x_px` and `y_px` coordinates still describe where the ball appears in the current image, while `stabilized_x_px` and `stabilized_y_px` map the ball into the first-frame reference coordinate system.
 
 Trajectory and relative top-view rendering use stabilized coordinates and skip `lost` states. This reduces fake ball motion caused by a mostly static scene moving because of camera jitter.
 

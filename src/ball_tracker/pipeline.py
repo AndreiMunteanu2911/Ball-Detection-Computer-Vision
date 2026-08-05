@@ -149,7 +149,7 @@ class BallTrackingPipeline:
                 processed_frames = 0
                 for frame in reader.frames():
                     processed_frames += 1
-                    camera_offset = self.camera_motion_estimator.update(frame.image)
+                    camera_motion = self.camera_motion_estimator.update(frame.image)
                     self._emit_progress(
                         "processing_frames",
                         f"Processing frame {processed_frames}",
@@ -163,7 +163,13 @@ class BallTrackingPipeline:
                         candidates=candidates,
                     )
                     if state is not None:
-                        state = replace(state, camera_offset_px=camera_offset)
+                        state = replace(
+                            state,
+                            camera_offset_px=camera_motion.offset_px,
+                            image_to_reference_transform=(
+                                camera_motion.image_to_reference_transform
+                            ),
+                        )
                         state, failed_depth = self._attach_metric_estimate(
                             frame=frame,
                             state=state,

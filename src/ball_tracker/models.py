@@ -143,6 +143,14 @@ class TrackedState:
     metric: MetricEstimate | None = None
     source: str = "tracker"
     camera_offset_px: Point2D = field(default_factory=lambda: Point2D(0.0, 0.0))
+    image_to_reference_transform: tuple[float, float, float, float, float, float] = (
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+    )
 
     def __post_init__(self) -> None:
         _validate_probability(self.confidence, "confidence")
@@ -161,7 +169,35 @@ class TrackedState:
 
     @property
     def stabilized_center(self) -> Point2D:
-        """Return the center compensated for estimated camera translation."""
+        """Return the center compensated for estimated camera motion."""
+
+        return _transform_point(self.center, self.image_to_reference_transform)
+
+    @property
+    def reference_to_image_transform(self) -> tuple[float, float, float, float, float, float]:
+        """Return the inverse transform that maps stabilized points into this frame."""
+
+        matrix = np.array(
+            [
+                self.image_to_reference_transform[:3],
+                self.image_to_reference_transform[3:],
+                (0.0, 0.0, 1.0),
+            ],
+            dtype=np.float64,
+        )
+        inverse = np.linalg.inv(matrix)
+        return (
+            float(inverse[0, 0]),
+            float(inverse[0, 1]),
+            float(inverse[0, 2]),
+            float(inverse[1, 0]),
+            float(inverse[1, 1]),
+            float(inverse[1, 2]),
+        )
+
+    @property
+    def translation_stabilized_center(self) -> Point2D:
+        """Return the legacy translation-only stabilized center."""
 
         return Point2D(
             self.center.x - self.camera_offset_px.x,
@@ -245,3 +281,14 @@ def _validate_probability(value: float, field_name: str) -> float:
         raise ModelError(f"{field_name} must be between 0.0 and 1.0.")
 
     return parsed
+
+
+def _transform_point(
+    point: Point2D,
+    transform: tuple[float, float, float, float, float, float],
+) -> Point2D:
+    a, b, c, d, e, f = transform
+    return Point2D(
+        x=a * point.x + b * point.y + c,
+        y=d * point.x + e * point.y + f,
+    )

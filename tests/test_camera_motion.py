@@ -14,10 +14,27 @@ def test_camera_motion_estimator_tracks_global_frame_translation():
     first_offset = estimator.update(first)
     second_offset = estimator.update(second)
 
-    assert first_offset.x == 0.0
-    assert first_offset.y == 0.0
-    assert second_offset.x == pytest.approx(4, abs=1)
-    assert second_offset.y == pytest.approx(-3, abs=1)
+    assert first_offset.offset_px.x == 0.0
+    assert first_offset.offset_px.y == 0.0
+    assert second_offset.offset_px.x == pytest.approx(4, abs=1)
+    assert second_offset.offset_px.y == pytest.approx(-3, abs=1)
+
+
+def test_camera_motion_estimator_stabilizes_points_under_affine_camera_motion():
+    first = _textured_frame()
+    center = (first.shape[1] / 2.0, first.shape[0] / 2.0)
+    matrix = cv2.getRotationMatrix2D(center, angle=4.0, scale=1.0)
+    matrix[:, 2] += (3.0, -2.0)
+    second = cv2.warpAffine(first, matrix, (first.shape[1], first.shape[0]))
+    estimator = CameraMotionEstimator()
+
+    estimator.update(first)
+    estimate = estimator.update(second)
+    stabilized_point = _transform_point(Point2D(80, 55), estimate.image_to_reference_transform)
+    expected = _transform_point(Point2D(80, 55), tuple(cv2.invertAffineTransform(matrix).ravel()))
+
+    assert stabilized_point.x == pytest.approx(expected.x, abs=2)
+    assert stabilized_point.y == pytest.approx(expected.y, abs=2)
 
 
 def test_tracked_state_exposes_camera_stabilized_center():
@@ -29,7 +46,7 @@ def test_tracked_state_exposes_camera_stabilized_center():
         radius_px=5,
         confidence=0.8,
         status=TrackingStatus.DETECTED,
-        camera_offset_px=Point2D(4, -3),
+        image_to_reference_transform=(1.0, 0.0, -4.0, 0.0, 1.0, 3.0),
     )
 
     assert state.stabilized_center.x == 40
@@ -47,3 +64,14 @@ def _textured_frame() -> np.ndarray:
 def _translate(frame: np.ndarray, *, dx: float, dy: float) -> np.ndarray:
     matrix = np.float32([[1, 0, dx], [0, 1, dy]])
     return cv2.warpAffine(frame, matrix, (frame.shape[1], frame.shape[0]))
+
+
+def _transform_point(
+    point: Point2D,
+    transform: tuple[float, float, float, float, float, float],
+) -> Point2D:
+    a, b, c, d, e, f = transform
+    return Point2D(
+        x=a * point.x + b * point.y + c,
+        y=d * point.x + e * point.y + f,
+    )
